@@ -1,0 +1,357 @@
+// Package catalog holds the installable software lists.
+//
+// The lists are embedded JSON so adding an application never requires a Go
+// change: drop an entry in data/native.json or data/thirdparty.json, rebuild,
+// and it appears in the picker. Copying either file into
+// ~/.config/init/catalog/ appends user entries at runtime without a rebuild.
+package catalog
+
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"init/internal/detect"
+)
+
+//go:embed data/native.json
+var nativeJSON []byte
+
+//go:embed data/thirdparty.json
+var thirdPartyJSON []byte
+
+//go:embed data/repos.json
+var reposJSON []byte
+
+// NativeApp is a package available from the distribution's own channels.
+type NativeApp struct {
+	ID       string            `json:"id"`
+	Name     string            `json:"name"`
+	Desc     string            `json:"desc"`
+	Color    string            `json:"color"`
+	Packages map[string]string `json:"packages"` // package manager id -> package name
+	Repos    []string          `json:"repos"`    // repositories to enable first
+}
+
+// PackageFor returns the package name for a package manager, or "".
+func (a NativeApp) PackageFor(pm string) string {
+	if a.Packages == nil {
+		return ""
+	}
+	return a.Packages[pm]
+}
+
+// Repo describes how to add a repository a native package needs.
+type Repo struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Families []string `json:"families"`
+	// Check is a shell command that exits 0 when the repository is already
+	// configured. Empty means "always run the commands".
+	Check    string   `json:"check"`
+	Commands []string `json:"commands"`
+}
+
+// Install is one way to install a third-party application.
+type Install struct {
+	Type string `json:"type"` // release, script, binary, appimage, aur, git
+
+	Repo   string `json:"repo"`   // owner/name for release and git
+	URL    string `json:"url"`    // script, binary, appimage, or clone URL
+	Args   []string `json:"args"` // script installer arguments, e.g. ["-y"]
+	Asset  string `json:"asset"`  // release asset match; {{arch}} is replaced
+	AMD64  string `json:"asset_amd64"`
+	ARM64  string `json:"asset_arm64"`
+	Binary string `json:"binary"` // command name inside the archive / after install
+	Dest   string `json:"dest"`   // install directory, defaults to ~/.local/bin
+	Script string `json:"script"` // optional post-download command for release
+
+	AURPackage string `json:"package"` // aur package name
+	Build      []string `json:"build"` // git method: commands run inside the clone
+}
+
+// ThirdParty is an application installed outside the distribution channels.
+type ThirdParty struct {
+	ID      string              `json:"id"`
+	Name    string              `json:"name"`
+	Desc    string              `json:"desc"`
+	Color   string              `json:"color"`
+	URL     string              `json:"url"`
+	Install *Install            `json:"install"`
+	ByPM    map[string]*Install `json:"by_pm"`
+}
+
+// Method returns the install method for a package manager. The per-manager
+// override wins so an app can use AUR on Arch and a release binary elsewhere.
+func (a ThirdParty) Method(pm string) *Install {
+	if a.ByPM != nil {
+		if m, ok := a.ByPM[pm]; ok && m != nil {
+			return m
+		}
+	}
+	return a.Install
+}
+
+// Available reports whether the app can be installed on this manager.
+func (a ThirdParty) Available(pm string) bool { return a.Method(pm) != nil }
+
+// Catalog is the full set of lists.
+type Catalog struct {
+	Native     []NativeApp
+	ThirdParty []ThirdParty
+	Repos      map[string]Repo
+}
+
+// Repo returns a repository definition by id.
+func (c Catalog) Repository(id string) (Repo, bool) {
+	r, ok := c.Repos[id]
+	return r, ok
+}
+
+// NativeFor returns the native apps installable with a package manager.
+func (c Catalog) NativeFor(pm string) []NativeApp {
+	out := make([]NativeApp, 0, len(c.Native))
+	for _, a := range c.Native {
+		if a.PackageFor(pm) != "" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// ReposFor returns the repositories required by a set of native apps on a
+// family, in first-use order and without duplicates.
+func (c Catalog) ReposFor(apps []NativeApp, family string) []Repo {
+	seen := make(map[string]bool)
+	var out []Repo
+	for _, a := range apps {
+		for _, id := range a.Repos {
+			if seen[id] {
+				continue
+			}
+			r, ok := c.Repos[id]
+			if !ok {
+				continue
+			}
+			if !repoApplies(r, family) {
+				continue
+			}
+			seen[id] = true
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func repoApplies(r Repo, family string) bool {
+	if len(r.Families) == 0 {
+		return true
+	}
+	for _, f := range r.Families {
+		if f == family {
+			return true
+		}
+	}
+	return false
+}
+
+type nativeFile struct {
+	Apps []NativeApp `json:"apps"`
+}
+
+type thirdPartyFile struct {
+	Apps []ThirdParty `json:"apps"`
+}
+
+type repoFile struct {
+	Repos []Repo `json:"repos"`
+}
+
+// Load parses the embedded catalogs and merges any user catalog directory.
+// extraDir may be empty.
+func Load(extraDir string) (Catalog, error) {
+	var cat Catalog
+	cat.Repos = make(map[string]Repo)
+
+	var nf nativeFile
+	if err := json.Unmarshal(nativeJSON, &nf); err != nil {
+		return cat, fmt.Errorf("native catalog: %w", err)
+	}
+	var tf thirdPartyFile
+	if err := json.Unmarshal(thirdPartyJSON, &tf); err != nil {
+		return cat, fmt.Errorf("third-party catalog: %w", err)
+	}
+	var rf repoFile
+	if err := json.Unmarshal(reposJSON, &rf); err != nil {
+		return cat, fmt.Errorf("repository catalog: %w", err)
+	}
+	for _, r := range rf.Repos {
+		cat.Repos[r.ID] = r
+	}
+	cat.Native = nf.Apps
+	cat.ThirdParty = tf.Apps
+
+	if extraDir != "" {
+		var extraNative nativeFile
+		err := cat.mergeFile(filepath.Join(extraDir, "native.json"), &extraNative)
+		if err != nil && !os.IsNotExist(err) {
+			return cat, fmt.Errorf("user native catalog: %w", err)
+		}
+		cat.Native = append(cat.Native, extraNative.Apps...)
+
+		var extraThird thirdPartyFile
+		err = cat.mergeFile(filepath.Join(extraDir, "thirdparty.json"), &extraThird)
+		if err != nil && !os.IsNotExist(err) {
+			return cat, fmt.Errorf("user third-party catalog: %w", err)
+		}
+		cat.ThirdParty = append(cat.ThirdParty, extraThird.Apps...)
+
+		var extraRepos repoFile
+		err = cat.mergeFile(filepath.Join(extraDir, "repos.json"), &extraRepos)
+		if err != nil && !os.IsNotExist(err) {
+			return cat, fmt.Errorf("user repository catalog: %w", err)
+		}
+		for _, r := range extraRepos.Repos {
+			cat.Repos[r.ID] = r
+		}
+	}
+	return cat, cat.Validate()
+}
+
+func (c Catalog) mergeFile(path string, into any) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, into)
+}
+
+// Validate reports data problems early instead of failing mid-install.
+func (c Catalog) Validate() error {
+	var problems []string
+	seenNative := map[string]bool{}
+	for i, a := range c.Native {
+		if a.ID == "" || a.Name == "" {
+			problems = append(problems, fmt.Sprintf("native[%d]: id and name are required", i))
+		}
+		if seenNative[a.ID] {
+			problems = append(problems, "duplicate native id "+a.ID)
+		}
+		seenNative[a.ID] = true
+		if len(a.Packages) == 0 {
+			problems = append(problems, "native "+a.ID+": no packages")
+		}
+		for _, r := range a.Repos {
+			if _, ok := c.Repos[r]; !ok {
+				problems = append(problems, "native "+a.ID+": unknown repo "+r)
+			}
+		}
+	}
+	seenThird := map[string]bool{}
+	for i, a := range c.ThirdParty {
+		if a.ID == "" || a.Name == "" {
+			problems = append(problems, fmt.Sprintf("third-party[%d]: id and name are required", i))
+		}
+		if seenThird[a.ID] {
+			problems = append(problems, "duplicate third-party id "+a.ID)
+		}
+		seenThird[a.ID] = true
+		methods := []*Install{a.Install}
+		for _, m := range a.ByPM {
+			methods = append(methods, m)
+		}
+		nonNil := 0
+		for _, m := range methods {
+			if m == nil {
+				continue
+			}
+			nonNil++
+			if err := validateInstall(*m); err != nil {
+				problems = append(problems, "third-party "+a.ID+": "+err.Error())
+			}
+		}
+		if nonNil == 0 {
+			problems = append(problems, "third-party "+a.ID+": no install method")
+		}
+	}
+	for id, r := range c.Repos {
+		if len(r.Commands) == 0 {
+			problems = append(problems, "repo "+id+": no commands")
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("%s", strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+func validateInstall(m Install) error {
+	switch m.Type {
+	case "release":
+		if m.Repo == "" {
+			return fmt.Errorf("release install needs a repo")
+		}
+		if m.Asset == "" && m.AMD64 == "" && m.ARM64 == "" {
+			return fmt.Errorf("release install needs an asset pattern")
+		}
+		if m.Binary == "" {
+			return fmt.Errorf("release install needs a binary name")
+		}
+	case "script":
+		if m.URL == "" {
+			return fmt.Errorf("script install needs a url")
+		}
+	case "binary", "appimage":
+		if m.URL == "" {
+			return fmt.Errorf("%s install needs a url", m.Type)
+		}
+		if m.Binary == "" {
+			return fmt.Errorf("%s install needs a binary name", m.Type)
+		}
+	case "aur":
+		if m.AURPackage == "" {
+			return fmt.Errorf("aur install needs a package")
+		}
+	case "git":
+		if m.URL == "" && m.Repo == "" {
+			return fmt.Errorf("git install needs a url or repo")
+		}
+		if m.Binary == "" {
+			return fmt.Errorf("git install needs a binary name")
+		}
+	default:
+		return fmt.Errorf("unknown install type %q", m.Type)
+	}
+	return nil
+}
+
+// FamilyOfPM is a convenience for code that only has a manager id.
+func FamilyOfPM(pm string) string {
+	switch pm {
+	case "dnf":
+		return "fedora"
+	case "apt":
+		return "debian"
+	case "pacman":
+		return "arch"
+	case "zypper":
+		return "suse"
+	case "apk":
+		return "alpine"
+	case "xbps":
+		return "void"
+	}
+	return "unknown"
+}
+
+// DefaultDir is where init looks for user catalog additions.
+func DefaultDir() string {
+	home := detect.Home()
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config", "init", "catalog")
+}

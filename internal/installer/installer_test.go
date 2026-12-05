@@ -1,0 +1,242 @@
+package installer
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"init/internal/detect"
+)
+
+func pmStub() detect.PackageManager { return detect.PackageManager{ID: "apt", Name: "apt"} }
+
+func TestLatestAssetMatchesCaseInsensitively(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/o/r/releases/latest" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("User-Agent") == "" {
+			t.Error("release lookup should send a User-Agent")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"tag_name": "v1.2.3",
+			"assets": [
+				{"name": "tool_Darwin_arm64.tar.gz", "browser_download_url": "https://example/darwin"},
+				{"name": "tool_Linux_amd64.tar.gz", "browser_download_url": "https://example/linux"}
+			]
+		}`))
+	}))
+	defer srv.Close()
+
+	e := New(pmStub(), "debian")
+	e.APIBase = srv.URL
+	got, err := e.latestAsset(context.Background(), "o/r", "linux_amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.URL != "https://example/linux" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestLatestAssetErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tag_name":"v1","assets":[{"name":"tool-linux-amd64.tar.gz","browser_download_url":"https://example/linux"}]}`))
+	}))
+	defer srv.Close()
+
+	e := New(pmStub(), "debian")
+	e.APIBase = srv.URL
+	if _, err := e.latestAsset(context.Background(), "o/r", "darwin"); err == nil {
+		t.Fatal("no matching asset should be an error")
+	}
+	if _, err := e.latestAsset(context.Background(), "", "linux"); err == nil {
+		t.Fatal("missing repo should be an error")
+	}
+	got, err := e.latestAsset(context.Background(), "o/r", "linux")
+	if err != nil {
+		t.Fatalf("substring match should work: %v", err)
+	}
+	if got.Name != "tool-linux-amd64.tar.gz" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestSafeJoinRejectsEscape(t *testing.T) {
+	dir := t.TempDir()
+	ok, err := safeJoin(dir, "bin/tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok != filepath.Join(dir, "bin", "tool") {
+		t.Fatalf("got %q", ok)
+	}
+	for _, bad := range []string{"../evil", "a/../../evil", "..\\evil"} {
+		if _, err := safeJoin(dir, bad); err == nil {
+			t.Fatalf("%q should be rejected", bad)
+		}
+	}
+}
+
+func TestExtractTarGzFindsNestedBinary(t *testing.T) {
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "tool.tar.gz")
+	writeTarGz(t, archive, "tool-1.0/bin/tool", []byte("#!/bin/sh\n"))
+
+	out := t.TempDir()
+	got, err := extract(archive, out, "tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(got) != "tool" {
+		t.Fatalf("got %q", got)
+	}
+	b, err := os.ReadFile(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "#!/bin/sh\n" {
+		t.Fatalf("content: %q", b)
+	}
+
+	// An archive that does not contain the binary is a clear error.
+	if _, err := extract(archive, t.TempDir(), "missing"); err == nil {
+		t.Fatal("missing binary should fail")
+	}
+	// Unpacked archives with no requested binary report no path.
+	if got, err := extract(archive, t.TempDir(), ""); err != nil || got != "" {
+		t.Fatalf("binary-less extract: %q %v", got, err)
+	}
+}
+
+func TestExtractZip(t *testing.T) {
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "tool.zip")
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.Create("package/tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("zip binary")); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archive, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := extract(archive, t.TempDir(), "tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "zip binary" {
+		t.Fatalf("content: %q", b)
+	}
+}
+
+func TestExtractLeavesPlainFileAlone(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "tool")
+	if err := os.WriteFile(file, []byte("raw"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := extract(file, t.TempDir(), "tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != file {
+		t.Fatalf("plain file should be returned unchanged, got %q", got)
+	}
+}
+
+func TestInstallBinaryAsCopiesAndDryRun(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "downloaded")
+	if err := os.WriteFile(src, []byte("binary"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	e := New(pmStub(), "debian")
+	dest := t.TempDir()
+	got, err := e.installBinaryAs(src, dest, "tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != filepath.Join(dest, "tool") {
+		t.Fatalf("got %q", got)
+	}
+	b, err := os.ReadFile(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "binary" {
+		t.Fatalf("content: %q", b)
+	}
+
+	e.DryRun = true
+	pending := filepath.Join(dest, "dry")
+	if got, err := e.installBinaryAs(src, dest, "dry"); err != nil || got != pending {
+		t.Fatalf("dry run: %q %v", got, err)
+	}
+	if _, err := os.Stat(pending); !os.IsNotExist(err) {
+		t.Fatal("dry run must not write the file")
+	}
+}
+
+func TestHumanBytes(t *testing.T) {
+	cases := map[int64]string{
+		0:       "unknown size",
+		512:     "512 B",
+		2048:    "2.0 KB",
+		5 << 20: "5.0 MB",
+	}
+	for n, want := range cases {
+		if got := humanBytes(n); got != want {
+			t.Fatalf("%d: got %q, want %q", n, got, want)
+		}
+	}
+}
+
+func writeTarGz(t *testing.T, path, name string, body []byte) {
+	t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&tar.Header{
+		Name:     name,
+		Mode:     0o755,
+		Size:     int64(len(body)),
+		Typeflag: tar.TypeReg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(body); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

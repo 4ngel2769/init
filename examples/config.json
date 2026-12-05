@@ -1,0 +1,15 @@
+{
+  "mode": "auto",
+  "theme": "auto",
+  "picker": {
+    "brackets": true,
+    "open": "[",
+    "close": "]",
+    "separator": " / "
+  },
+  "list": {
+    "max_visible": 15,
+    "fade": true
+  },
+  "install_dir": "~/.local/bin"
+}

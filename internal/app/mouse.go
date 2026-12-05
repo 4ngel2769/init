@@ -1,0 +1,187 @@
+package app
+
+import (
+	"strconv"
+
+	tea "github.com/charmbracelet/bubbletea"
+	zone "github.com/lrstanley/bubblezone"
+
+	"init/internal/detect"
+)
+
+// actionButton is one footer button on the current screen.
+type actionButton struct {
+	key   string
+	label string
+	color string
+	zone  string
+}
+
+func (m *Model) actions() []actionButton {
+	switch m.screen {
+	case screenPlatform:
+		return []actionButton{{key: "c", label: "ontinue", color: m.pal.Primary, zone: "platform:continue"}}
+	case screenNative:
+		return []actionButton{
+			{key: "b", label: "ack", color: m.pal.Secondary, zone: "native:back"},
+			{key: "c", label: "ontinue", color: m.pal.Primary, zone: "native:continue"},
+		}
+	case screenThird:
+		return []actionButton{
+			{key: "b", label: "ack", color: m.pal.Secondary, zone: "third:back"},
+			{key: "c", label: "ontinue", color: m.pal.Primary, zone: "third:continue"},
+		}
+	case screenReview:
+		return []actionButton{
+			{key: "b", label: "ack", color: m.pal.Secondary, zone: "review:back"},
+			{key: "i", label: "nstall", color: m.pal.Primary, zone: "review:install"},
+		}
+	case screenInstall:
+		if m.failed {
+			return []actionButton{
+				{key: "r", label: "etry", color: m.pal.Warning, zone: "install:retry"},
+				{key: "q", label: "uit", color: m.pal.Secondary, zone: "install:quit"},
+			}
+		}
+	case screenDone:
+		return []actionButton{{key: "q", label: "uit", color: m.pal.Secondary, zone: "done:quit"}}
+	}
+	return nil
+}
+
+func (m *Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if msg.Action != tea.MouseActionPress {
+		return m, nil
+	}
+	if msg.Button == tea.MouseButtonWheelUp || msg.Button == tea.MouseButtonWheelDown {
+		return m.wheel(msg), nil
+	}
+
+	// Action buttons first: they are on top of nothing else.
+	for _, b := range m.actions() {
+		if clicked(b.zone, msg) {
+			return m.trigger(b.zone)
+		}
+	}
+	if clicked("choice:yes", msg) {
+		m.choice, m.active = 0, true
+		if m.screen == screenConfirm {
+			return m, m.confirmYes()
+		}
+		return m, m.depsYes()
+	}
+	if clicked("choice:no", msg) {
+		m.choice, m.active = 1, true
+		if m.screen == screenConfirm {
+			return m, m.confirmNo()
+		}
+		return m, m.depsNo()
+	}
+
+	switch m.screen {
+	case screenPlatform:
+		for i := 0; i < 3; i++ {
+			if clicked("platform:item:"+itoa(i), msg) {
+				m.setPlatformCursor(i)
+				return m, m.enterDetect()
+			}
+		}
+	case screenDistro:
+		total := len(detect.Options)
+		if i, ok := rowHit("distro", m.distroState, total, m.visible(total), msg); ok {
+			m.distroState.Jump(i, total, m.visible(total))
+			return m.updateKeys(tea.KeyMsg{Type: tea.KeyEnter})
+		}
+	case screenPM:
+		total := len(m.pmOptions)
+		if i, ok := rowHit("pm", m.pmState, total, m.visible(total), msg); ok {
+			m.pmState.Jump(i, total, m.visible(total))
+			return m.updateKeys(tea.KeyMsg{Type: tea.KeyEnter})
+		}
+	case screenNative:
+		total := len(m.native)
+		if i, ok := rowHit("native", m.nativeList, total, m.visible(total), msg); ok {
+			m.nativeList.Jump(i, total, m.visible(total))
+			id := m.native[i].ID
+			m.nativeSel[id] = !m.nativeSel[id]
+		}
+	case screenThird:
+		total := len(m.third)
+		if i, ok := rowHit("third", m.thirdList, total, m.visible(total), msg); ok {
+			m.thirdList.Jump(i, total, m.visible(total))
+			if m.third[i].Available(m.info.PM.ID) {
+				id := m.third[i].ID
+				m.thirdSel[id] = !m.thirdSel[id]
+			}
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) wheel(msg tea.MouseMsg) tea.Model {
+	delta := 3
+	if msg.Button == tea.MouseButtonWheelUp {
+		delta = -3
+	}
+	switch m.screen {
+	case screenDistro:
+		total := len(detect.Options)
+		m.distroState.Move(delta, total, m.visible(total))
+	case screenPM:
+		total := len(m.pmOptions)
+		m.pmState.Move(delta, total, m.visible(total))
+	case screenNative:
+		total := len(m.native)
+		m.nativeList.Move(delta, total, m.visible(total))
+	case screenThird:
+		total := len(m.third)
+		m.thirdList.Move(delta, total, m.visible(total))
+	}
+	return m
+}
+
+func (m *Model) trigger(zoneID string) (tea.Model, tea.Cmd) {
+	switch zoneID {
+	case "platform:continue":
+		return m, m.enterDetect()
+	case "native:back":
+		return m, m.enterDeps()
+	case "native:continue":
+		return m, m.enterThird()
+	case "third:back":
+		return m, m.enterNative()
+	case "third:continue":
+		return m, m.enterReview()
+	case "review:back":
+		return m, m.enterThird()
+	case "review:install":
+		return m, m.startInstall()
+	case "install:retry":
+		return m, m.retryTask()
+	case "install:quit", "done:quit":
+		m.Close()
+		return m, tea.Quit
+	}
+	return m, nil
+}
+
+func clicked(id string, msg tea.MouseMsg) bool {
+	z := zone.Get(id)
+	return z != nil && z.InBounds(msg)
+}
+
+type windower interface {
+	Window(total, visible int) (int, int)
+}
+
+func rowHit(prefix string, state windower, total, visible int, msg tea.MouseMsg) (int, bool) {
+	start, end := state.Window(total, visible)
+	for i := start; i < end; i++ {
+		if clicked(prefix+":row:"+itoa(i), msg) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func itoa(i int) string { return strconv.Itoa(i) }

@@ -1,0 +1,127 @@
+{
+  "apps": [
+    {
+      "id": "flow",
+      "name": "flow",
+      "desc": "tui network monitor",
+      "color": "lime",
+      "url": "https://github.com/programmersd21/flow",
+      "install": {
+        "type": "release",
+        "repo": "programmersd21/flow",
+        "asset": "linux_{{arch}}",
+        "binary": "flow",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "lazygit",
+      "name": "lazygit",
+      "desc": "terminal git ui",
+      "color": "yellow",
+      "url": "https://github.com/jesseduffield/lazygit",
+      "install": {
+        "type": "release",
+        "repo": "jesseduffield/lazygit",
+        "asset_amd64": "Linux_x86_64.tar.gz",
+        "asset_arm64": "Linux_arm64.tar.gz",
+        "binary": "lazygit",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "yazi",
+      "name": "yazi",
+      "desc": "terminal file manager",
+      "color": "lightblue",
+      "url": "https://github.com/sxyazi/yazi",
+      "install": {
+        "type": "release",
+        "repo": "sxyazi/yazi",
+        "asset_amd64": "x86_64-unknown-linux-gnu.zip",
+        "asset_arm64": "aarch64-unknown-linux-gnu.zip",
+        "binary": "yazi",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "starship",
+      "name": "starship",
+      "desc": "shell prompt",
+      "color": "purple",
+      "url": "https://starship.rs",
+      "install": {
+        "type": "script",
+        "url": "https://starship.rs/install.sh",
+        "args": ["-y"],
+        "binary": "starship"
+      }
+    },
+    {
+      "id": "neovim-appimage",
+      "name": "neovim (appimage)",
+      "desc": "portable nvim build",
+      "color": "lime",
+      "url": "https://github.com/neovim/neovim",
+      "install": {
+        "type": "appimage",
+        "url": "https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.appimage",
+        "binary": "nvim",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "brave",
+      "name": "brave",
+      "desc": "private browser",
+      "color": "orange",
+      "url": "https://brave.com",
+      "install": {
+        "type": "script",
+        "url": "https://dl.brave.com/install.sh",
+        "binary": "brave-browser"
+      }
+    },
+    {
+      "id": "zoxide",
+      "name": "zoxide",
+      "desc": "smarter cd",
+      "color": "peach",
+      "url": "https://github.com/ajeetdsouza/zoxide",
+      "install": {
+        "type": "script",
+        "url": "https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh",
+        "binary": "zoxide"
+      }
+    },
+    {
+      "id": "btop",
+      "name": "btop",
+      "desc": "resource monitor (static)",
+      "color": "yellow",
+      "url": "https://github.com/aristocratos/btop",
+      "install": {
+        "type": "release",
+        "repo": "aristocratos/btop",
+        "asset_amd64": "btop-x86_64-linux-musl.tbz",
+        "asset_arm64": "btop-aarch64-linux-musl.tbz",
+        "binary": "btop",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "downgrade",
+      "name": "downgrade",
+      "desc": "pacman package downgrader",
+      "color": "blurple",
+      "url": "https://github.com/archlinux/downgrade",
+      "by_pm": {
+        "pacman": {
+          "type": "aur",
+          "package": "downgrade",
+          "binary": "downgrade"
+        }
+      }
+    }
+  ]
+}

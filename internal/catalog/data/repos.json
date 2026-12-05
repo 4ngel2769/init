@@ -1,0 +1,52 @@
+{
+  "repos": [
+    {
+      "id": "rpmfusion-free",
+      "name": "RPM Fusion (free)",
+      "families": ["fedora"],
+      "check": "rpm -q rpmfusion-free-release",
+      "commands": [
+        "dnf install -y https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm"
+      ]
+    },
+    {
+      "id": "rpmfusion-nonfree",
+      "name": "RPM Fusion (nonfree)",
+      "families": ["fedora"],
+      "check": "rpm -q rpmfusion-nonfree-release",
+      "commands": [
+        "dnf install -y https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm"
+      ]
+    },
+    {
+      "id": "arch-multilib",
+      "name": "Arch multilib",
+      "families": ["arch"],
+      "check": "grep -q '^\\[multilib\\]' /etc/pacman.conf",
+      "commands": [
+        "sed -i '/^#\\[multilib\\]/,/^#Include = \\/etc\\/pacman.d\\/mirrorlist/ s/^#//' /etc/pacman.conf",
+        "pacman -Sy --noconfirm"
+      ]
+    },
+    {
+      "id": "debian-multiverse",
+      "name": "Ubuntu multiverse",
+      "families": ["debian"],
+      "check": "grep -rhq multiverse /etc/apt/sources.list /etc/apt/sources.list.d/",
+      "commands": [
+        "add-apt-repository -y multiverse",
+        "apt-get update -q"
+      ]
+    },
+    {
+      "id": "packman",
+      "name": "Packman",
+      "families": ["suse"],
+      "check": "zypper lr 2>/dev/null | grep -q packman",
+      "commands": [
+        "zypper ar -cfp 90 https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Tumbleweed/ packman",
+        "zypper --gpg-auto-import-keys refresh"
+      ]
+    }
+  ]
+}

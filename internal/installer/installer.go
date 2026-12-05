@@ -1,0 +1,699 @@
+// Package installer turns catalog entries into real changes on the system.
+//
+// Every command goes through one place so dry-run mode, sudo, logging and
+// error reporting behave the same for repositories, native packages and
+// third-party releases.
+package installer
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bufio"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"init/internal/catalog"
+	"init/internal/detect"
+)
+
+// Engine installs packages and applications.
+type Engine struct {
+	PM     detect.PackageManager
+	Family string
+	DryRun bool
+	Sudo   bool
+	Out    io.Writer // receives command output; nil discards it
+	HTTP   *http.Client
+	// APIBase is the GitHub API root; tests point it at a local server.
+	APIBase string
+
+	mu     sync.Mutex
+	last   string
+	logBuf []string
+}
+
+// New builds an engine for a package manager.
+func New(pm detect.PackageManager, family string) *Engine {
+	return &Engine{
+		PM:      pm,
+		Family:  family,
+		Sudo:    detect.HasSudo(),
+		HTTP:    &http.Client{Timeout: 90 * time.Second},
+		APIBase: "https://api.github.com",
+	}
+}
+
+// LastOutput returns the most recent line a command printed, for the UI.
+func (e *Engine) LastOutput() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.last
+}
+
+// Output returns the tail of everything this engine printed.
+func (e *Engine) Output(limit int) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if limit <= 0 || limit > len(e.logBuf) {
+		limit = len(e.logBuf)
+	}
+	out := make([]string, limit)
+	copy(out, e.logBuf[len(e.logBuf)-limit:])
+	return out
+}
+
+type lineWriter struct{ e *Engine }
+
+func (w lineWriter) Write(p []byte) (int, error) {
+	if w.e.Out != nil {
+		_, _ = w.e.Out.Write(p)
+	}
+	w.e.mu.Lock()
+	defer w.e.mu.Unlock()
+	for _, line := range strings.Split(strings.TrimRight(string(p), "\n"), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		w.e.last = line
+		w.e.logBuf = append(w.e.logBuf, line)
+		if len(w.e.logBuf) > 500 {
+			w.e.logBuf = w.e.logBuf[len(w.e.logBuf)-500:]
+		}
+	}
+	return len(p), nil
+}
+
+// InstallArgs returns the package manager command for a set of packages.
+func (e *Engine) InstallArgs(pkgs ...string) (string, []string) {
+	switch e.PM.ID {
+	case "dnf":
+		return "dnf", append([]string{"install", "-y"}, pkgs...)
+	case "apt":
+		return "apt-get", append([]string{"install", "-y"}, pkgs...)
+	case "pacman":
+		return "pacman", append([]string{"-S", "--needed", "--noconfirm"}, pkgs...)
+	case "zypper":
+		return "zypper", append([]string{"--non-interactive", "install"}, pkgs...)
+	case "apk":
+		return "apk", append([]string{"add"}, pkgs...)
+	case "xbps":
+		return "xbps-install", append([]string{"-Sy"}, pkgs...)
+	}
+	return "", nil
+}
+
+// UpdateSystem refreshes package metadata before the first install.
+func (e *Engine) UpdateSystem(ctx context.Context) error {
+	switch e.PM.ID {
+	case "dnf":
+		return e.Shell(ctx, "dnf makecache -q", true)
+	case "apt":
+		return e.Shell(ctx, "apt-get update -q", true)
+	case "pacman":
+		return e.Shell(ctx, "pacman -Sy --noconfirm", true)
+	case "zypper":
+		return e.Shell(ctx, "zypper --non-interactive refresh", true)
+	case "apk":
+		return e.Shell(ctx, "apk update", true)
+	case "xbps":
+		return e.Shell(ctx, "xbps-install -S", true)
+	}
+	return fmt.Errorf("no update command for %q", e.PM.ID)
+}
+
+// InstallPackages installs native packages.
+func (e *Engine) InstallPackages(ctx context.Context, pkgs ...string) error {
+	if e.PM.ID == "" {
+		return errors.New("no package manager selected")
+	}
+	name, args := e.InstallArgs(pkgs...)
+	if name == "" {
+		return fmt.Errorf("no install command for %q", e.PM.ID)
+	}
+	return e.Run(ctx, name, args, true)
+}
+
+// EnsureRepo configures a repository when it is not already present.
+func (e *Engine) EnsureRepo(ctx context.Context, r catalog.Repo) error {
+	if r.Check != "" {
+		if e.DryRun {
+			e.printf("[dry-run] check repository %s", r.ID)
+		} else if err := e.shellQuiet(ctx, r.Check); err == nil {
+			e.printf("%s already configured", r.Name)
+			return nil
+		}
+	}
+	for _, cmd := range r.Commands {
+		if err := e.Shell(ctx, cmd, true); err != nil {
+			return fmt.Errorf("enabling %s: %w", r.Name, err)
+		}
+	}
+	return nil
+}
+
+// Run executes a command with optional sudo.
+func (e *Engine) Run(ctx context.Context, name string, args []string, sudo bool) error {
+	display := strings.Join(append([]string{name}, args...), " ")
+	if e.DryRun {
+		e.printf("[dry-run] %s", display)
+		return nil
+	}
+	full, fullArgs := e.wrap(name, args, sudo)
+	cmd := exec.CommandContext(ctx, full, fullArgs...)
+	cmd.Stdout = lineWriter{e}
+	cmd.Stderr = lineWriter{e}
+	e.printf("$ %s", display)
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s: %w%s", display, err, e.tail())
+	}
+	return nil
+}
+
+// Shell runs a command line through sh.
+func (e *Engine) Shell(ctx context.Context, line string, sudo bool) error {
+	if e.DryRun {
+		e.printf("[dry-run] %s", line)
+		return nil
+	}
+	full, args := e.shellWrap(line, sudo)
+	cmd := exec.CommandContext(ctx, full, args...)
+	cmd.Stdout = lineWriter{e}
+	cmd.Stderr = lineWriter{e}
+	e.printf("$ %s", line)
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s: %w%s", line, err, e.tail())
+	}
+	return nil
+}
+
+// shellQuiet runs a check command without recording it as an action.
+func (e *Engine) shellQuiet(ctx context.Context, line string) error {
+	cmd := exec.CommandContext(ctx, "sh", "-c", line)
+	cmd.Stdout = io.Discard
+	cmd.Stderr = io.Discard
+	return cmd.Run()
+}
+
+func (e *Engine) wrap(name string, args []string, sudo bool) (string, []string) {
+	if sudo && e.Sudo && !detect.IsRoot() {
+		return "sudo", append([]string{name}, args...)
+	}
+	return name, args
+}
+
+func (e *Engine) shellWrap(line string, sudo bool) (string, []string) {
+	if sudo && e.Sudo && !detect.IsRoot() {
+		return "sudo", []string{"sh", "-c", line}
+	}
+	return "sh", []string{"-c", line}
+}
+
+func (e *Engine) printf(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	_, _ = lineWriter{e}.Write([]byte(msg + "\n"))
+}
+
+func (e *Engine) tail() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.logBuf) == 0 {
+		return ""
+	}
+	n := 3
+	if n > len(e.logBuf) {
+		n = len(e.logBuf)
+	}
+	lines := e.logBuf[len(e.logBuf)-n:]
+	return " (" + strings.Join(lines, " | ") + ")"
+}
+
+// InstallThirdParty installs an application using its declared method.
+func (e *Engine) InstallThirdParty(ctx context.Context, app catalog.ThirdParty) error {
+	m := app.Method(e.PM.ID)
+	if m == nil {
+		return fmt.Errorf("%s is not available for %s", app.Name, e.PM.Name)
+	}
+	switch m.Type {
+	case "script":
+		return e.installScript(ctx, app, *m)
+	case "release":
+		return e.installRelease(ctx, app, *m)
+	case "binary", "appimage":
+		return e.installFile(ctx, app, *m)
+	case "aur":
+		return e.installAUR(ctx, app, *m)
+	case "git":
+		return e.installGit(ctx, app, *m)
+	}
+	return fmt.Errorf("%s: unsupported install type %q", app.Name, m.Type)
+}
+
+func (e *Engine) installScript(ctx context.Context, app catalog.ThirdParty, m catalog.Install) error {
+	if e.DryRun {
+		e.printf("[dry-run] install %s from %s", app.Name, m.URL)
+		return nil
+	}
+	dl := "curl -fsSL"
+	if _, err := exec.LookPath("curl"); err != nil {
+		dl = "wget -qO-"
+	}
+	line := fmt.Sprintf("%s '%s' | sh", dl, m.URL)
+	if len(m.Args) > 0 {
+		quoted := make([]string, len(m.Args))
+		for i, a := range m.Args {
+			quoted[i] = "'" + a + "'"
+		}
+		line += " -s -- " + strings.Join(quoted, " ")
+	}
+	if err := e.Shell(ctx, line, false); err != nil {
+		return fmt.Errorf("installing %s: %w", app.Name, err)
+	}
+	if m.Binary != "" {
+		if _, err := exec.LookPath(m.Binary); err != nil {
+			e.printf("note: %s was not found on PATH after install", m.Binary)
+		}
+	}
+	return nil
+}
+
+func (e *Engine) installRelease(ctx context.Context, app catalog.ThirdParty, m catalog.Install) error {
+	pattern := m.Asset
+	if runtime.GOARCH == "arm64" && m.ARM64 != "" {
+		pattern = m.ARM64
+	} else if runtime.GOARCH != "arm64" && m.AMD64 != "" {
+		pattern = m.AMD64
+	}
+	pattern = strings.ReplaceAll(pattern, "{{arch}}", runtime.GOARCH)
+	if pattern == "" {
+		return fmt.Errorf("%s: no release asset for %s", app.Name, runtime.GOARCH)
+	}
+	if e.DryRun {
+		e.printf("[dry-run] install %s from %s release matching %q", app.Name, m.Repo, pattern)
+		return nil
+	}
+
+	asset, err := e.latestAsset(ctx, m.Repo, pattern)
+	if err != nil {
+		return fmt.Errorf("%s: %w", app.Name, err)
+	}
+	tmp, err := os.MkdirTemp("", "init-"+app.ID+"-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+
+	archive := filepath.Join(tmp, asset.Name)
+	if err := e.download(ctx, asset.URL, archive); err != nil {
+		return fmt.Errorf("%s: %w", app.Name, err)
+	}
+	src, err := extract(archive, filepath.Join(tmp, "x"), m.Binary)
+	if err != nil {
+		return fmt.Errorf("%s: %w", app.Name, err)
+	}
+	if src == "" {
+		src = archive
+	}
+	dest, err := e.installBinaryAs(src, m.Dest, m.Binary)
+	if err != nil {
+		return fmt.Errorf("%s: %w", app.Name, err)
+	}
+	e.printf("%s installed to %s", m.Binary, dest)
+	return nil
+}
+
+func (e *Engine) installFile(ctx context.Context, app catalog.ThirdParty, m catalog.Install) error {
+	if e.DryRun {
+		e.printf("[dry-run] download %s from %s", app.Name, m.URL)
+		return nil
+	}
+	tmp, err := os.MkdirTemp("", "init-"+app.ID+"-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	file := filepath.Join(tmp, filepath.Base(m.URL))
+	if err := e.download(ctx, m.URL, file); err != nil {
+		return fmt.Errorf("%s: %w", app.Name, err)
+	}
+	dest, err := e.installBinaryAs(file, m.Dest, m.Binary)
+	if err != nil {
+		return fmt.Errorf("%s: %w", app.Name, err)
+	}
+	e.printf("%s installed to %s", m.Binary, dest)
+	return nil
+}
+
+func (e *Engine) installAUR(ctx context.Context, app catalog.ThirdParty, m catalog.Install) error {
+	if e.Family != "arch" {
+		return fmt.Errorf("AUR packages require Arch Linux")
+	}
+	if e.DryRun {
+		e.printf("[dry-run] AUR install %s", m.AURPackage)
+		return nil
+	}
+	for _, helper := range []string{"yay", "paru"} {
+		if _, err := exec.LookPath(helper); err == nil {
+			return e.Run(ctx, helper, []string{"-S", "--noconfirm", m.AURPackage}, false)
+		}
+	}
+	return fmt.Errorf("AUR needs yay or paru; install one and re-run init")
+}
+
+func (e *Engine) installGit(ctx context.Context, app catalog.ThirdParty, m catalog.Install) error {
+	url := m.URL
+	if url == "" {
+		url = "https://github.com/" + m.Repo
+	}
+	if e.DryRun {
+		e.printf("[dry-run] clone %s and build %s", url, app.Name)
+		return nil
+	}
+	tmp, err := os.MkdirTemp("", "init-"+app.ID+"-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	if err := e.Run(ctx, "git", []string{"clone", "--depth", "1", url, tmp}, false); err != nil {
+		return err
+	}
+	for _, b := range m.Build {
+		cmd := exec.CommandContext(ctx, "sh", "-c", b)
+		cmd.Dir = tmp
+		cmd.Stdout = lineWriter{e}
+		cmd.Stderr = lineWriter{e}
+		e.printf("$ %s", b)
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("%s: %w%s", b, err, e.tail())
+		}
+	}
+	src := filepath.Join(tmp, m.Binary)
+	if _, err := os.Stat(src); err != nil {
+		found, _ := findBinary(tmp, m.Binary)
+		src = found
+	}
+	dest, err := e.installBinaryAs(src, m.Dest, m.Binary)
+	if err != nil {
+		return err
+	}
+	e.printf("%s installed to %s", m.Binary, dest)
+	return nil
+}
+
+type asset struct {
+	Name string `json:"name"`
+	URL  string `json:"browser_download_url"`
+}
+
+func (e *Engine) latestAsset(ctx context.Context, repo, pattern string) (asset, error) {
+	if repo == "" {
+		return asset{}, errors.New("missing repository")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, e.APIBase+"/repos/"+repo+"/releases/latest", nil)
+	if err != nil {
+		return asset{}, err
+	}
+	req.Header.Set("User-Agent", "init-setup")
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := e.HTTP.Do(req)
+	if err != nil {
+		return asset{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return asset{}, fmt.Errorf("release lookup for %s: %s", repo, resp.Status)
+	}
+	var rel struct {
+		Tag    string  `json:"tag_name"`
+		Assets []asset `json:"assets"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+		return asset{}, err
+	}
+	lower := strings.ToLower(pattern)
+	for _, a := range rel.Assets {
+		if strings.Contains(strings.ToLower(a.Name), lower) {
+			e.printf("release %s: %s", rel.Tag, a.Name)
+			return a, nil
+		}
+	}
+	return asset{}, fmt.Errorf("no asset matching %q in %s", pattern, rel.Tag)
+}
+
+// download fetches url into path.
+func (e *Engine) download(ctx context.Context, url, path string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "init-setup")
+	resp, err := e.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download %s: %s", url, resp.Status)
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	e.printf("downloading %s (%s)", filepath.Base(path), humanBytes(resp.ContentLength))
+	if _, err := io.Copy(f, resp.Body); err != nil {
+		return err
+	}
+	return nil
+}
+
+func humanBytes(n int64) string {
+	if n <= 0 {
+		return "unknown size"
+	}
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for n/div >= unit && exp < 3 {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGT"[exp])
+}
+
+// extract unpacks an archive and returns the path to the named binary. An
+// empty name means the archive itself is the artifact.
+func extract(archive, dir, binary string) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	name := strings.ToLower(filepath.Base(archive))
+	switch {
+	case strings.HasSuffix(name, ".tar.gz"), strings.HasSuffix(name, ".tgz"):
+		if err := untarGz(archive, dir); err != nil {
+			return "", err
+		}
+	case strings.HasSuffix(name, ".zip"):
+		if err := unzip(archive, dir); err != nil {
+			return "", err
+		}
+	case strings.HasSuffix(name, ".tar.bz2"), strings.HasSuffix(name, ".tbz"), strings.HasSuffix(name, ".tbz2"):
+		out, err := exec.Command("tar", "-xjf", archive, "-C", dir).CombinedOutput()
+		if err != nil {
+			return "", fmt.Errorf("extract %s: %w (%s)", name, err, strings.TrimSpace(string(out)))
+		}
+	default:
+		return archive, nil
+	}
+	if binary == "" {
+		return "", nil
+	}
+	return findBinary(dir, binary)
+}
+
+func untarGz(archive, dir string) error {
+	f, err := os.Open(archive)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		target, err := safeJoin(dir, hdr.Name)
+		if err != nil {
+			return err
+		}
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(hdr.Mode)&0o777)
+			if err != nil {
+				return err
+			}
+			if _, err := io.Copy(out, tr); err != nil {
+				out.Close()
+				return err
+			}
+			out.Close()
+		}
+	}
+	return nil
+}
+
+func unzip(archive, dir string) error {
+	zr, err := zip.OpenReader(archive)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	for _, f := range zr.File {
+		target, err := safeJoin(dir, f.Name)
+		if err != nil {
+			return err
+		}
+		if f.FileInfo().IsDir() {
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return err
+		}
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, f.Mode()&0o777)
+		if err != nil {
+			rc.Close()
+			return err
+		}
+		if _, err := io.Copy(out, rc); err != nil {
+			out.Close()
+			rc.Close()
+			return err
+		}
+		out.Close()
+		rc.Close()
+	}
+	return nil
+}
+
+func findBinary(dir, name string) (string, error) {
+	var found []string
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if d.Name() == name {
+			found = append(found, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(found) == 0 {
+		return "", fmt.Errorf("binary %q not found in archive", name)
+	}
+	sort.Slice(found, func(i, j int) bool {
+		return len(found[i]) < len(found[j]) || (len(found[i]) == len(found[j]) && found[i] < found[j])
+	})
+	return found[0], nil
+}
+
+func (e *Engine) installBinary(src, destDir string) (string, error) {
+	return e.installBinaryAs(src, destDir, filepath.Base(src))
+}
+
+// installBinaryAs copies src into destDir under name, preserving the archive
+// name when name is empty.
+func (e *Engine) installBinaryAs(src, destDir, name string) (string, error) {
+	if destDir == "" {
+		destDir = "~/.local/bin"
+	}
+	if name == "" {
+		name = filepath.Base(src)
+	}
+	destDir = detect.ExpandPath(destDir)
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return "", err
+	}
+	dest := filepath.Join(destDir, name)
+	if e.DryRun {
+		e.printf("[dry-run] install %s to %s", src, dest)
+		return dest, nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return "", err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return "", err
+	}
+	if err := out.Close(); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(dest, 0o755); err != nil {
+		return "", err
+	}
+	return dest, nil
+}
+
+// safeJoin prevents archive entries from escaping the extraction directory.
+func safeJoin(dir, name string) (string, error) {
+	target := filepath.Join(dir, filepath.FromSlash(name))
+	cleanDir := filepath.Clean(dir) + string(os.PathSeparator)
+	if !strings.HasPrefix(filepath.Clean(target)+string(os.PathSeparator), cleanDir) {
+		return "", fmt.Errorf("archive entry escapes destination: %s", name)
+	}
+	return target, nil
+}
+
+// ScanLines is a small helper for callers that stream command output.
+func ScanLines(r io.Reader, fn func(string)) error {
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		fn(sc.Text())
+	}
+	return sc.Err()
+}

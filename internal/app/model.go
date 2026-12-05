@@ -1,0 +1,820 @@
+// Package app is the Bubble Tea application: the screens, their state
+// machine, and the two presentations (TUI and CLI).
+package app
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"init/internal/catalog"
+	"init/internal/config"
+	"init/internal/detect"
+	"init/internal/installer"
+	"init/internal/theme"
+	"init/internal/ui"
+)
+
+// screen is one step of the setup flow.
+type screen int
+
+const (
+	screenWelcome screen = iota
+	screenPlatform
+	screenDetect
+	screenConfirm
+	screenDistro
+	screenPM
+	screenDeps
+	screenDepsConfirm
+	screenNative
+	screenThird
+	screenReview
+	screenInstall
+	screenDone
+)
+
+type detectMsg struct{ info detect.Info }
+type depsMsg struct{ missing []detect.MissingDep }
+type tickMsg time.Time
+type taskDoneMsg struct {
+	index int
+	err   error
+}
+type sudoMsg struct{ err error }
+
+// task is one line in the install progress list.
+type task struct {
+	title    string
+	detail   string
+	status   ui.TaskStatus
+	progress float64
+	run      func(context.Context) error
+}
+
+// Model is the whole application state.
+type Model struct {
+	cfg      config.Config
+	pal      theme.Palette
+	cat      catalog.Catalog
+	minimal  bool
+	dryRun   bool
+	version  string
+	username string
+
+	width  int
+	height int
+	frame  int
+
+	screen   screen
+	focus    int
+	platform int // platformServer, platformDesktop or platformLaptop
+	choice   int // yes/no cursor, and the platform picker before it is stored
+	active   bool // arrow keys have highlighted a yes/no option
+
+	info       detect.Info
+	detected   bool
+	detectFail error
+
+	distroState ui.ListState
+	pmState     ui.ListState
+	pmOptions   []detect.PackageManager
+
+	native     []catalog.NativeApp
+	third      []catalog.ThirdParty
+	nativeSel  map[string]bool
+	thirdSel   map[string]bool
+	nativeList ui.ListState
+	thirdList  ui.ListState
+
+	missing      []detect.MissingDep
+	depsChecked  bool
+	installDeps  bool
+	installError string
+
+	engine    *installer.Engine
+	tasks     []task
+	taskIndex int
+	installing bool
+	finished   bool
+	failed     bool
+
+	ctx    context.Context
+	cancel context.CancelFunc
+	log    *os.File
+	logPath string
+
+	pendingInstall bool
+}
+
+// New builds the application.
+func New(cfg config.Config, cat catalog.Catalog, dryRun bool, version string) *Model {
+	mode := theme.Dark
+	switch cfg.Theme {
+	case "light":
+		mode = theme.Light
+	case "dark":
+		mode = theme.Dark
+	default:
+		mode = theme.DetectMode()
+	}
+	name := os.Getenv("USER")
+	if name == "" {
+		if u, err := user.Current(); err == nil {
+			name = u.Username
+		}
+	}
+	if name == "" {
+		name = "user"
+	}
+	if i := strings.LastIndexAny(name, `\/`); i >= 0 {
+		name = name[i+1:]
+	}
+	return &Model{
+		cfg:       cfg,
+		pal:       theme.New(mode),
+		cat:       cat,
+		minimal:   cfg.Minimal(),
+		dryRun:    dryRun,
+		version:   version,
+		username:  name,
+		width:     80,
+		height:    24,
+		nativeSel: map[string]bool{},
+		thirdSel:  map[string]bool{},
+	}
+}
+
+// Close releases the log file.
+func (m *Model) Close() {
+	if m.cancel != nil {
+		m.cancel()
+	}
+	if m.log != nil {
+		_ = m.log.Close()
+		m.log = nil
+	}
+}
+
+// Init starts detection and the animation clock.
+func (m *Model) Init() tea.Cmd {
+	cmds := []tea.Cmd{m.tick()}
+	if !m.detected {
+		cmds = append(cmds, detectCmd())
+	}
+	return tea.Batch(cmds...)
+}
+
+func detectCmd() tea.Cmd {
+	return func() tea.Msg { return detectMsg{info: detect.Detect()} }
+}
+
+func depsCmd() tea.Cmd {
+	return func() tea.Msg {
+		return depsMsg{missing: detect.CheckDeps(detect.DefaultDeps)}
+	}
+}
+
+func (m *Model) tick() tea.Cmd {
+	return tea.Tick(120*time.Millisecond, func(t time.Time) tea.Msg { return tickMsg(t) })
+}
+
+// Update handles messages.
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		return m, nil
+	case tickMsg:
+		m.frame++
+		if m.screen == screenInstall && m.engine != nil {
+			if i := m.runningTask(); i >= 0 {
+				if out := m.engine.LastOutput(); out != "" {
+					m.tasks[i].detail = out
+				}
+			}
+		}
+		return m, m.tick()
+	case detectMsg:
+		m.info = msg.info
+		m.detected = true
+		m.detectFail = nil
+		if m.screen == screenDetect {
+			return m, m.afterDetect()
+		}
+		return m, nil
+	case depsMsg:
+		m.missing = msg.missing
+		m.depsChecked = true
+		if m.screen == screenDeps {
+			if len(m.missing) == 0 {
+				return m, m.enterNative()
+			}
+			m.screen = screenDepsConfirm
+			m.focus, m.active = 0, false
+			m.choice = 0
+		}
+		return m, nil
+	case sudoMsg:
+		if msg.err != nil {
+			m.installError = "sudo authentication failed: " + msg.err.Error()
+			m.failed = true
+			m.finished = true
+			return m, nil
+		}
+		return m, m.beginTasks()
+	case taskDoneMsg:
+		return m.handleTaskDone(msg)
+	case tea.KeyMsg:
+		return m.updateKeys(msg)
+	case tea.MouseMsg:
+		return m.updateMouse(msg)
+	}
+	return m, nil
+}
+
+func (m *Model) updateKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	if key == "ctrl+c" {
+		m.Close()
+		return m, tea.Quit
+	}
+	switch m.screen {
+	case screenWelcome:
+		if key == "enter" || key == " " || key == "c" {
+			return m, m.enterPlatform()
+		}
+	case screenPlatform:
+		return m.keysPlatform(key)
+	case screenDetect:
+		// Waiting on detection; nothing to do.
+	case screenConfirm:
+		return m.keysConfirm(key)
+	case screenDistro:
+		return m.keysList(key, &m.distroState, len(detect.Options), func() tea.Cmd {
+			m.info.Distro = detect.Options[m.distroState.Cursor].Distro
+			m.info.PM = detect.Options[m.distroState.Cursor].PM
+			return m.enterPM()
+		})
+	case screenPM:
+		return m.keysList(key, &m.pmState, len(m.pmOptions), func() tea.Cmd {
+			m.info.PM = m.pmOptions[m.pmState.Cursor]
+			m.info.Distro.Family = catalog.FamilyOfPM(m.info.PM.ID)
+			return m.enterDeps()
+		})
+	case screenDeps:
+		// Waiting on the check.
+	case screenDepsConfirm:
+		return m.keysConfirm(key)
+	case screenNative:
+		return m.keysNative(key)
+	case screenThird:
+		return m.keysThird(key)
+	case screenReview:
+		return m.keysReview(key)
+	case screenInstall:
+		return m.keysInstall(key)
+	case screenDone:
+		if key == "enter" || key == "q" || key == " " {
+			m.Close()
+			return m, tea.Quit
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) keysPlatform(key string) (tea.Model, tea.Cmd) {
+	const items = 3
+	switch key {
+	case "left", "h", "shift+tab":
+		if m.focus == 0 {
+			if m.platformCursor() > 0 {
+				m.setPlatformCursor(m.platformCursor() - 1)
+			}
+		} else {
+			m.focus = 0
+		}
+	case "right", "l", "tab":
+		if m.focus == 0 {
+			if m.platformCursor() < items-1 {
+				m.setPlatformCursor(m.platformCursor() + 1)
+			}
+		} else {
+			m.focus = 0
+		}
+	case "enter", "c", " ":
+		return m, m.enterDetect()
+	}
+	return m, nil
+}
+
+func (m *Model) platformCursor() int { return m.platform }
+
+func (m *Model) setPlatformCursor(i int) {
+	if i < 0 {
+		i = 0
+	}
+	if i > 2 {
+		i = 2
+	}
+	m.platform = i
+}
+
+func (m *Model) keysConfirm(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "left", "h", "a", "right", "l", "d":
+		m.choice = 1 - m.choice
+		m.active = true
+	case "y", "Y":
+		m.choice, m.active = 0, true
+		return m, m.confirmYes()
+	case "n", "N":
+		m.choice, m.active = 1, true
+		return m, m.confirmNo()
+	case "enter", " ":
+		if m.screen == screenConfirm {
+			if m.choice == 0 {
+				return m, m.confirmYes()
+			}
+			return m, m.confirmNo()
+		}
+		if m.choice == 0 {
+			return m, m.depsYes()
+		}
+		return m, m.depsNo()
+	}
+	return m, nil
+}
+
+const (
+	platformServer = iota
+	platformDesktop
+	platformLaptop
+)
+
+func (m *Model) platformName() string {
+	switch m.platform {
+	case platformServer:
+		return "server"
+	case platformLaptop:
+		return "laptop"
+	default:
+		return "desktop"
+	}
+}
+
+func (m *Model) enterPlatform() tea.Cmd {
+	m.screen = screenPlatform
+	m.focus = 0
+	m.platform = platformDesktop
+	m.choice = 0
+	return nil
+}
+
+func (m *Model) enterDetect() tea.Cmd {
+	if m.detected {
+		return m.afterDetect()
+	}
+	m.screen = screenDetect
+	m.focus = 0
+	return detectCmd()
+}
+
+func (m *Model) afterDetect() tea.Cmd {
+	if m.info.PM.ID == "" {
+		// No package manager to drive; the manual picker lets the user pick a
+		// distribution and its conventional manager.
+		return m.enterDistro("")
+	}
+	m.screen = screenConfirm
+	m.focus, m.active = 0, false
+	m.choice = 0
+	return nil
+}
+
+func (m *Model) confirmYes() tea.Cmd {
+	if m.info.PM.ID == "" {
+		return m.enterPM()
+	}
+	return m.enterDeps()
+}
+
+func (m *Model) confirmNo() tea.Cmd {
+	return m.enterDistro("")
+}
+
+func (m *Model) enterDistro(note string) tea.Cmd {
+	m.screen = screenDistro
+	m.focus = 0
+	m.distroState = ui.ListState{}
+	if m.info.Distro.ID != "" {
+		for i, o := range detect.Options {
+			if o.Distro.Family == m.info.Distro.Family {
+				m.distroState.Cursor = i
+				break
+			}
+		}
+	}
+	m.distroList(len(detect.Options))
+	return nil
+}
+
+func (m *Model) distroList(total int) {
+	m.distroState.Clamp(total, m.visible(total))
+}
+
+// enterPM lets the user choose the package manager, starting on the family's
+// conventional choice.
+func (m *Model) enterPM() tea.Cmd {
+	m.pmOptions = []detect.PackageManager{
+		{ID: "dnf", Name: "DNF"},
+		{ID: "apt", Name: "APT"},
+		{ID: "pacman", Name: "pacman"},
+		{ID: "zypper", Name: "Zypper"},
+		{ID: "apk", Name: "apk"},
+		{ID: "xbps", Name: "XBPS"},
+	}
+	m.pmState = ui.ListState{}
+	family := m.info.Distro.Family
+	if family == "" || family == "unknown" {
+		family = catalog.FamilyOfPM(m.info.PM.ID)
+	}
+	for i, pm := range m.pmOptions {
+		if pm.ID == m.info.PM.ID || pm.ID == detect.ManagerForFamily(family).ID {
+			m.pmState.Cursor = i
+			break
+		}
+	}
+	m.screen = screenPM
+	m.focus = 0
+	m.pmState.Clamp(len(m.pmOptions), m.visible(len(m.pmOptions)))
+	return nil
+}
+
+func (m *Model) enterDeps() tea.Cmd {
+	m.screen = screenDeps
+	m.focus = 0
+	m.depsChecked = false
+	m.missing = nil
+	return depsCmd()
+}
+
+func (m *Model) depsYes() tea.Cmd {
+	m.installDeps = true
+	return m.enterNative()
+}
+
+func (m *Model) depsNo() tea.Cmd {
+	m.installDeps = false
+	return m.enterNative()
+}
+
+func (m *Model) enterNative() tea.Cmd {
+	m.native = m.cat.NativeFor(m.info.PM.ID)
+	m.nativeList = ui.ListState{}
+	m.screen = screenNative
+	m.focus = 0
+	return nil
+}
+
+func (m *Model) enterThird() tea.Cmd {
+	m.third = m.cat.ThirdParty
+	m.thirdList = ui.ListState{}
+	m.screen = screenThird
+	m.focus = 0
+	return nil
+}
+
+func (m *Model) enterReview() tea.Cmd {
+	m.screen = screenReview
+	m.focus = 0
+	return nil
+}
+
+func (m *Model) keysList(key string, state *ui.ListState, total int, choose func() tea.Cmd) (tea.Model, tea.Cmd) {
+	visible := m.visible(total)
+	switch key {
+	case "up", "k":
+		state.Move(-1, total, visible)
+	case "down", "j":
+		state.Move(1, total, visible)
+	case "pgup":
+		state.Move(-visible, total, visible)
+	case "pgdown":
+		state.Move(visible, total, visible)
+	case "home", "g":
+		state.Jump(0, total, visible)
+	case "end", "G":
+		state.Jump(total-1, total, visible)
+	case "enter", " ":
+		if choose != nil {
+			return m, choose()
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) keysNative(key string) (tea.Model, tea.Cmd) {
+	total := len(m.native)
+	switch key {
+	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end", "g", "G":
+		return m.keysList(key, &m.nativeList, total, nil)
+	case " ":
+		if m.focus == 0 && total > 0 {
+			id := m.native[m.nativeList.Cursor].ID
+			m.nativeSel[id] = !m.nativeSel[id]
+		}
+	case "tab":
+		m.focus = (m.focus + 1) % 3
+	case "shift+tab":
+		m.focus = (m.focus + 2) % 3
+	case "left", "h":
+		if m.focus > 1 {
+			m.focus--
+		}
+	case "right", "l":
+		if m.focus > 0 && m.focus < 2 {
+			m.focus++
+		}
+	case "b":
+		return m, m.enterDeps()
+	case "c":
+		return m, m.enterThird()
+	case "enter":
+		switch m.focus {
+		case 1:
+			return m, m.enterDeps()
+		default:
+			return m, m.enterThird()
+		}
+	case "esc":
+		return m, m.enterDeps()
+	}
+	return m, nil
+}
+
+func (m *Model) keysThird(key string) (tea.Model, tea.Cmd) {
+	total := len(m.third)
+	avail := func(i int) bool { return m.third[i].Available(m.info.PM.ID) }
+	switch key {
+	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end", "g", "G":
+		return m.keysList(key, &m.thirdList, total, nil)
+	case " ":
+		if m.focus == 0 && total > 0 {
+			i := m.thirdList.Cursor
+			if avail(i) {
+				id := m.third[i].ID
+				m.thirdSel[id] = !m.thirdSel[id]
+			}
+		}
+	case "tab":
+		m.focus = (m.focus + 1) % 3
+	case "shift+tab":
+		m.focus = (m.focus + 2) % 3
+	case "left", "h":
+		if m.focus > 1 {
+			m.focus--
+		}
+	case "right", "l":
+		if m.focus > 0 && m.focus < 2 {
+			m.focus++
+		}
+	case "b":
+		return m, m.enterNative()
+	case "c":
+		return m, m.enterReview()
+	case "enter":
+		switch m.focus {
+		case 1:
+			return m, m.enterNative()
+		default:
+			return m, m.enterReview()
+		}
+	case "esc":
+		return m, m.enterNative()
+	}
+	return m, nil
+}
+
+func (m *Model) keysReview(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "tab", "shift+tab":
+		m.focus = (m.focus + 1) % 3
+	case "left", "h":
+		if m.focus > 1 {
+			m.focus--
+		}
+	case "right", "l":
+		if m.focus > 0 && m.focus < 2 {
+			m.focus++
+		}
+	case "b", "esc":
+		return m, m.enterThird()
+	case "enter":
+		if m.focus == 1 {
+			return m, m.enterThird()
+		}
+		return m, m.startInstall()
+	case "i", "c":
+		return m, m.startInstall()
+	}
+	return m, nil
+}
+
+func (m *Model) keysInstall(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "q":
+		m.Close()
+		return m, tea.Quit
+	case "r":
+		if m.failed && !m.installing {
+			return m, m.retryTask()
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) runningTask() int {
+	for i := range m.tasks {
+		if m.tasks[i].status == ui.TaskRunning {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m *Model) selectedNative() []catalog.NativeApp {
+	var out []catalog.NativeApp
+	for _, a := range m.native {
+		if m.nativeSel[a.ID] {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func (m *Model) selectedThird() []catalog.ThirdParty {
+	var out []catalog.ThirdParty
+	for _, a := range m.third {
+		if m.thirdSel[a.ID] {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// visible is the number of rows a list may occupy right now.
+func (m *Model) visible(total int) int {
+	max := m.cfg.List.MaxVisible
+	if max <= 0 || max > ui.MaxVisible {
+		max = ui.MaxVisible
+	}
+	if m.height > 0 {
+		// Leave room for the frame, heading, actions and hints.
+		if cap := m.height - 12; cap < max {
+			max = cap
+		}
+	}
+	if max < 3 {
+		max = 3
+	}
+	if total < max {
+		max = total
+	}
+	if max < 1 {
+		max = 1
+	}
+	return max
+}
+
+func (m *Model) handleTaskDone(msg taskDoneMsg) (tea.Model, tea.Cmd) {
+	if msg.index < 0 || msg.index >= len(m.tasks) {
+		return m, nil
+	}
+	t := &m.tasks[msg.index]
+	if msg.err != nil {
+		t.status = ui.TaskFailed
+		t.detail = msg.err.Error()
+		m.failed = true
+		m.installing = false
+		m.installError = msg.err.Error()
+		return m, nil
+	}
+	t.status = ui.TaskDone
+	t.progress = 1
+	m.failed = false
+	next := msg.index + 1
+	if next >= len(m.tasks) {
+		m.installing = false
+		m.finished = true
+		m.screen = screenDone
+		return m, nil
+	}
+	m.tasks[next].status = ui.TaskRunning
+	m.installing = true
+	return m, m.runTask(next)
+}
+
+func (m *Model) runTask(i int) tea.Cmd {
+	t := m.tasks[i]
+	ctx := m.ctx
+	return func() tea.Msg {
+		err := t.run(ctx)
+		return taskDoneMsg{index: i, err: err}
+	}
+}
+
+// startInstall prepares the task list, authenticates sudo if needed, then runs
+// the tasks one at a time.
+func (m *Model) startInstall() tea.Cmd {
+	m.screen = screenInstall
+	m.focus = 0
+	m.failed = false
+	m.finished = false
+	m.installError = ""
+	m.installDeps = m.installDeps && len(m.missing) > 0
+	m.buildTasks()
+	if len(m.tasks) == 0 {
+		m.finished = true
+		m.screen = screenDone
+		return nil
+	}
+	m.ctx, m.cancel = context.WithCancel(context.Background())
+	m.engine = installer.New(m.info.PM, m.info.Distro.Family)
+	m.engine.DryRun = m.dryRun
+	m.openLog()
+	if m.engine.Sudo && !m.dryRun && !m.sudoValid() {
+		m.pendingInstall = true
+		return tea.ExecProcess(exec.Command("sudo", "-v"), func(err error) tea.Msg {
+			return sudoMsg{err: err}
+		})
+	}
+	return m.beginTasks()
+}
+
+func (m *Model) beginTasks() tea.Cmd {
+	m.pendingInstall = false
+	for i := range m.tasks {
+		m.tasks[i].status = ui.TaskPending
+	}
+	m.tasks[0].status = ui.TaskRunning
+	m.installing = true
+	return m.runTask(0)
+}
+
+func (m *Model) retryTask() tea.Cmd {
+	for i := range m.tasks {
+		if m.tasks[i].status == ui.TaskFailed {
+			m.tasks[i].status = ui.TaskRunning
+			m.tasks[i].detail = ""
+			m.failed = false
+			m.installError = ""
+			m.installing = true
+			if m.ctx == nil {
+				m.ctx, m.cancel = context.WithCancel(context.Background())
+			}
+			return m.runTask(i)
+		}
+	}
+	return nil
+}
+
+func (m *Model) sudoValid() bool {
+	return exec.Command("sudo", "-n", "true").Run() == nil
+}
+
+func (m *Model) openLog() {
+	path := m.cfg.LogFile
+	if path == "" {
+		path = config.LogPath()
+	}
+	path = detect.ExpandPath(path)
+	if path == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	m.log = f
+	m.logPath = path
+	m.engine.Out = io.Writer(f)
+}
+
+// choiceLabels used by the review and footer.
+func (m *Model) summary() string {
+	native := len(m.selectedNative())
+	third := len(m.selectedThird())
+	return fmt.Sprintf("%d native, %d third-party", native, third)
+}

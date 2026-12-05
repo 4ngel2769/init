@@ -1,0 +1,239 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"init/internal/detect"
+	"init/internal/ui"
+)
+
+// buildTasks turns the current selections into an ordered task list.
+//
+// Order matters: dependencies first (the downloader needs curl or wget), then
+// repositories, then the package index refresh, then the grouped native
+// install, and finally one task per third-party app so a failure is isolated.
+func (m *Model) buildTasks() {
+	m.tasks = nil
+	pm := m.info.PM.ID
+	selected := m.selectedNative()
+	repos := m.cat.ReposFor(selected, m.info.Distro.Family)
+
+	if m.installDeps && len(m.missing) > 0 {
+		var pkgs []string
+		for _, d := range m.missing {
+			pkgs = append(pkgs, detect.PackageFor(pm, d.Dep))
+		}
+		pkgs = dedupe(pkgs)
+		title := "Installing dependencies [" + strings.Join(pkgs, ", ") + "]"
+		m.tasks = append(m.tasks, task{
+			title:    title,
+			progress: -1,
+			run: func(ctx context.Context) error {
+				return m.engine.InstallPackages(ctx, pkgs...)
+			},
+		})
+	}
+
+	for _, r := range repos {
+		r := r
+		m.tasks = append(m.tasks, task{
+			title:    "Enabling " + r.Name,
+			progress: -1,
+			run: func(ctx context.Context) error {
+				return m.engine.EnsureRepo(ctx, r)
+			},
+		})
+	}
+
+	if len(selected) > 0 {
+		var pkgs []string
+		for _, a := range selected {
+			if p := a.PackageFor(pm); p != "" {
+				pkgs = append(pkgs, p)
+			}
+		}
+		pkgs = dedupe(pkgs)
+		if len(pkgs) > 0 {
+			m.tasks = append(m.tasks, task{
+				title:    "Refreshing package index",
+				progress: -1,
+				run: func(ctx context.Context) error {
+					return m.engine.UpdateSystem(ctx)
+				},
+			})
+			m.tasks = append(m.tasks, task{
+				title:    "Installing native packages [" + strings.Join(pkgs, ", ") + "]",
+				progress: -1,
+				run: func(ctx context.Context) error {
+					return m.engine.InstallPackages(ctx, pkgs...)
+				},
+			})
+		}
+	}
+
+	for _, app := range m.selectedThird() {
+		app := app
+		m.tasks = append(m.tasks, task{
+			title:    "Installing " + app.Name,
+			progress: -1,
+			run: func(ctx context.Context) error {
+				return m.engine.InstallThirdParty(ctx, app)
+			},
+		})
+	}
+}
+
+func dedupe(in []string) []string {
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	return out
+}
+
+// taskPreview summarises the work for the review screen without building
+// closures.
+func (m *Model) taskPreview() []string {
+	var lines []string
+	if m.installDeps && len(m.missing) > 0 {
+		names := make([]string, 0, len(m.missing))
+		for _, d := range m.missing {
+			names = append(names, detect.PackageFor(m.info.PM.ID, d.Dep))
+		}
+		lines = append(lines, "install "+strings.Join(dedupe(names), ", "))
+	}
+	selected := m.selectedNative()
+	for _, r := range m.cat.ReposFor(selected, m.info.Distro.Family) {
+		lines = append(lines, "enable "+r.Name)
+	}
+	if len(selected) > 0 {
+		names := make([]string, 0, len(selected))
+		for _, a := range selected {
+			names = append(names, a.Name)
+		}
+		lines = append(lines, "install "+strings.Join(names, ", "))
+	}
+	for _, a := range m.selectedThird() {
+		lines = append(lines, "install "+a.Name)
+	}
+	if len(lines) == 0 {
+		lines = append(lines, "nothing selected")
+	}
+	return lines
+}
+
+// thirdMeta formats a GitHub URL as the bracketed repository label.
+func repoLabel(url string) string {
+	s := strings.TrimSuffix(strings.TrimPrefix(url, "https://"), "/")
+	s = strings.TrimPrefix(s, "http://")
+	return s
+}
+
+// nativeItems builds the rows for the first-party list.
+func (m *Model) nativeItems() []ui.ListItem {
+	items := make([]ui.ListItem, 0, len(m.native))
+	for _, a := range m.native {
+		items = append(items, ui.ListItem{
+			ID:        a.ID,
+			Name:      a.Name,
+			Desc:      a.Desc,
+			NameColor: m.pal.Color(a.Color),
+		})
+	}
+	return items
+}
+
+// thirdItems builds the rows for the third-party list. The repository label is
+// bracketed and muted, matching the annotation style in the brief.
+func (m *Model) thirdItems() []ui.ListItem {
+	items := make([]ui.ListItem, 0, len(m.third))
+	for _, a := range m.third {
+		item := ui.ListItem{
+			ID:        a.ID,
+			Name:      a.Name,
+			Meta:      repoLabel(a.URL),
+			Desc:      a.Desc,
+			NameColor: m.pal.Color(a.Color),
+		}
+		if !a.Available(m.info.PM.ID) {
+			item.Disabled = true
+			item.Suffix = "unavailable on " + m.info.PM.Name
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
+// distroItems builds the manual distribution rows.
+func (m *Model) distroItems() []ui.ListItem {
+	items := make([]ui.ListItem, 0, len(detect.Options))
+	for _, o := range detect.Options {
+		items = append(items, ui.ListItem{
+			ID:   o.Distro.ID,
+			Name: o.Distro.Name,
+			Desc: o.PM.Name,
+			Meta: detect.FamilyName(o.Distro.Family),
+		})
+	}
+	return items
+}
+
+func (m *Model) pmItems() []ui.ListItem {
+	items := make([]ui.ListItem, 0, len(m.pmOptions))
+	for _, p := range m.pmOptions {
+		items = append(items, ui.ListItem{ID: p.ID, Name: p.Name})
+	}
+	return items
+}
+
+// taskViews converts internal tasks to the renderer's shape.
+func (m *Model) taskViews() []ui.Task {
+	out := make([]ui.Task, len(m.tasks))
+	for i, t := range m.tasks {
+		out[i] = ui.Task{
+			Title:    t.title,
+			Detail:   t.detail,
+			Status:   t.status,
+			Progress: t.progress,
+		}
+	}
+	return out
+}
+
+func (m *Model) progress() float64 {
+	if len(m.tasks) == 0 {
+		return 0
+	}
+	done := 0
+	for _, t := range m.tasks {
+		if t.status == ui.TaskDone || t.status == ui.TaskSkipped {
+			done++
+		}
+	}
+	return float64(done) / float64(len(m.tasks))
+}
+
+func (m *Model) installSummary() string {
+	if m.failed {
+		return "installation stopped"
+	}
+	if m.finished {
+		return fmt.Sprintf("%d task(s) complete", len(m.tasks))
+	}
+	return "installing"
+}
+
+// catalogAppSelected is a helper for tests and logging.
+func (m *Model) catalogAppSelected(id string) bool {
+	if m.nativeSel[id] {
+		return true
+	}
+	return m.thirdSel[id]
+}

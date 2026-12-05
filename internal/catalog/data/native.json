@@ -1,0 +1,99 @@
+{
+  "apps": [
+    {
+      "id": "firefox",
+      "name": "Firefox",
+      "desc": "web browser",
+      "color": "orange",
+      "packages": {
+        "dnf": "firefox",
+        "apt": "firefox",
+        "pacman": "firefox",
+        "zypper": "MozillaFirefox",
+        "apk": "firefox"
+      }
+    },
+    {
+      "id": "git",
+      "name": "git",
+      "desc": "version control",
+      "color": "red",
+      "packages": { "dnf": "git", "apt": "git", "pacman": "git", "zypper": "git", "apk": "git" }
+    },
+    {
+      "id": "neovim",
+      "name": "neovim",
+      "desc": "modal text editor",
+      "color": "lime",
+      "packages": { "dnf": "neovim", "apt": "neovim", "pacman": "neovim", "zypper": "neovim", "apk": "neovim" }
+    },
+    {
+      "id": "htop",
+      "name": "htop",
+      "desc": "process viewer",
+      "color": "lightblue",
+      "packages": { "dnf": "htop", "apt": "htop", "pacman": "htop", "zypper": "htop", "apk": "htop" }
+    },
+    {
+      "id": "btop",
+      "name": "btop",
+      "desc": "resource monitor",
+      "color": "yellow",
+      "packages": { "dnf": "btop", "apt": "btop", "pacman": "btop", "zypper": "btop", "apk": "btop" }
+    },
+    {
+      "id": "fastfetch",
+      "name": "fastfetch",
+      "desc": "system information",
+      "color": "purple",
+      "packages": { "dnf": "fastfetch", "apt": "fastfetch", "pacman": "fastfetch", "zypper": "fastfetch", "apk": "fastfetch" }
+    },
+    {
+      "id": "ffmpeg",
+      "name": "ffmpeg",
+      "desc": "media toolkit",
+      "color": "pink",
+      "repos": ["rpmfusion-free", "packman"],
+      "packages": { "dnf": "ffmpeg", "apt": "ffmpeg", "pacman": "ffmpeg", "zypper": "ffmpeg-7", "apk": "ffmpeg" }
+    },
+    {
+      "id": "vlc",
+      "name": "vlc",
+      "desc": "media player",
+      "color": "orange",
+      "repos": ["rpmfusion-free", "packman"],
+      "packages": { "dnf": "vlc", "apt": "vlc", "pacman": "vlc", "zypper": "vlc", "apk": "vlc" }
+    },
+    {
+      "id": "mpv",
+      "name": "mpv",
+      "desc": "minimal media player",
+      "color": "peach",
+      "repos": ["rpmfusion-free", "packman"],
+      "packages": { "dnf": "mpv", "apt": "mpv", "pacman": "mpv", "zypper": "mpv", "apk": "mpv" }
+    },
+    {
+      "id": "obs-studio",
+      "name": "obs-studio",
+      "desc": "screen recording",
+      "color": "purple",
+      "repos": ["packman"],
+      "packages": { "dnf": "obs-studio", "apt": "obs-studio", "pacman": "obs-studio", "zypper": "obs-studio", "apk": "obs-studio" }
+    },
+    {
+      "id": "keepassxc",
+      "name": "keepassxc",
+      "desc": "password manager",
+      "color": "lime",
+      "packages": { "dnf": "keepassxc", "apt": "keepassxc", "pacman": "keepassxc", "zypper": "keepassxc", "apk": "keepassxc" }
+    },
+    {
+      "id": "steam",
+      "name": "steam",
+      "desc": "game platform",
+      "color": "lightblue",
+      "repos": ["rpmfusion-nonfree", "arch-multilib", "debian-multiverse"],
+      "packages": { "dnf": "steam", "apt": "steam", "pacman": "steam" }
+    }
+  ]
+}

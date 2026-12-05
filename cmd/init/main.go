@@ -1,0 +1,187 @@
+// Command init prepares a Linux machine after installation.
+//
+// It detects the distribution, offers a short list of first-party packages and
+// third-party tools, then runs the installs with a live task list. It has two
+// presentations: a framed TUI and a minimal inline CLI.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"runtime"
+
+	tea "github.com/charmbracelet/bubbletea"
+	zone "github.com/lrstanley/bubblezone"
+
+	"init/internal/app"
+	"init/internal/catalog"
+	"init/internal/config"
+	"init/internal/theme"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "0.1.0-dev"
+
+func main() {
+	os.Exit(run(os.Args[1:]))
+}
+
+func run(args []string) int {
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fs.Usage = func() { usage(fs.Output()) }
+
+	var (
+		cliMode     = fs.Bool("cli", false, "use the minimal inline interface")
+		tuiMode     = fs.Bool("tui", false, "use the framed full-screen interface")
+		dryRun      = fs.Bool("dry-run", false, "print commands instead of running them")
+		themeFlag   = fs.String("theme", "", "force the palette: dark or light")
+		configPath  = fs.String("config", "", "configuration file (default ~/.config/init/config.json)")
+		showVersion = fs.Bool("version", false, "print the version and exit")
+		listOnly    = fs.Bool("list", false, "print the catalogs and exit")
+	)
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "init: unexpected argument %q\n", fs.Arg(0))
+		return 2
+	}
+	if *showVersion {
+		fmt.Printf("init %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+		return 0
+	}
+	if *cliMode && *tuiMode {
+		fmt.Fprintln(os.Stderr, "init: --cli and --tui cannot be combined")
+		return 2
+	}
+	if *themeFlag != "" && *themeFlag != "dark" && *themeFlag != "light" && *themeFlag != "auto" {
+		fmt.Fprintf(os.Stderr, "init: unknown theme %q (want dark, light or auto)\n", *themeFlag)
+		return 2
+	}
+
+	path := *configPath
+	if path == "" {
+		path = config.Path()
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "init: reading %s: %v\n", path, err)
+		return 1
+	}
+	if *themeFlag != "" {
+		cfg.Theme = *themeFlag
+	}
+	switch {
+	case *cliMode:
+		cfg.Mode = "cli"
+	case *tuiMode:
+		cfg.Mode = "tui"
+	case cfg.Mode == "auto":
+		cfg.Mode = defaultMode()
+	}
+
+	cat, err := catalog.Load(catalog.DefaultDir())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "init: loading catalogs: %v\n", err)
+		return 1
+	}
+	if *listOnly {
+		printCatalog(cat)
+		return 0
+	}
+
+	if os.Getenv("NO_COLOR") != "" {
+		theme.DisableColor()
+	}
+
+	model := app.New(cfg, cat, *dryRun, version)
+	defer model.Close()
+
+	zone.NewGlobal()
+	opts := []tea.ProgramOption{tea.WithMouseCellMotion()}
+	if !cfg.Minimal() {
+		opts = append(opts, tea.WithAltScreen())
+	}
+	if _, err := tea.NewProgram(model, opts...).Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "init: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// defaultMode picks the framed interface on a terminal and the minimal one when
+// output is redirected.
+func defaultMode() string {
+	info, err := os.Stdout.Stat()
+	if err != nil {
+		return "cli"
+	}
+	if info.Mode()&os.ModeCharDevice == 0 {
+		return "cli"
+	}
+	if os.Getenv("TERM") == "dumb" {
+		return "cli"
+	}
+	return "tui"
+}
+
+func usage(w interface{ Write([]byte) (int, error) }) {
+	fmt.Fprint(w, `init - set up a Linux machine after installation
+
+Usage:
+  init [flags]
+
+Flags:
+  --cli            minimal inline interface
+  --tui            framed full-screen interface
+  --dry-run        print commands instead of running them
+  --theme MODE     dark, light or auto
+  --config PATH    configuration file
+  --list           print the catalogs and exit
+  --version        print the version and exit
+  -h, --help       show this help
+
+Configuration lives in ~/.config/init/config.json. Extra catalog entries are
+read from ~/.config/init/catalog/{native,thirdparty,repos}.json.
+`)
+}
+
+func printCatalog(cat catalog.Catalog) {
+	fmt.Printf("native (%d)\n", len(cat.Native))
+	for _, a := range cat.Native {
+		pm := make([]string, 0, 6)
+		for _, id := range []string{"dnf", "apt", "pacman", "zypper", "apk", "xbps"} {
+			if p := a.PackageFor(id); p != "" {
+				pm = append(pm, id+"="+p)
+			}
+		}
+		fmt.Printf("  %-18s %-28s %v\n", a.ID, a.Name, pm)
+	}
+	fmt.Printf("third-party (%d)\n", len(cat.ThirdParty))
+	for _, a := range cat.ThirdParty {
+		fmt.Printf("  %-18s %-28s %s\n", a.ID, a.Name, a.URL)
+	}
+	fmt.Printf("repositories (%d)\n", len(cat.Repos))
+	for _, id := range detectSortedRepos(cat) {
+		r := cat.Repos[id]
+		fmt.Printf("  %-20s %v\n", id, r.Families)
+	}
+}
+
+func detectSortedRepos(cat catalog.Catalog) []string {
+	ids := make([]string, 0, len(cat.Repos))
+	for id := range cat.Repos {
+		ids = append(ids, id)
+	}
+	for i := 1; i < len(ids); i++ {
+		for j := i; j > 0 && ids[j] < ids[j-1]; j-- {
+			ids[j], ids[j-1] = ids[j-1], ids[j]
+		}
+	}
+	return ids
+}
