@@ -52,11 +52,11 @@ A fresh Linux install is a good moment to set up the machine, not to hunt throug
   <tr>
     <td width="50%" valign="top">
       <strong>Useful catalogs</strong><br />
-      Native packages mapped per package manager, plus third-party apps installed from their upstream release or installer.
+      Native packages mapped per package manager, plus third-party apps installed from their upstream release or installer. Every app is grouped by category and coloured to match; press <code>?</code> for the legend. Names share a fixed 12-cell column, scrolling with soft fades when they overflow.
     </td>
     <td width="50%" valign="top">
       <strong>Live install view</strong><br />
-      Dependencies, repositories, package refreshes and app installs run in order, with a spinner, per-task status and a retry on failure.
+      Dependencies, repositories, package refreshes and app installs run in order, with a spinner, per-task status, and retry or skip when something fails. The completion screen summarises what was installed and lets you add more before quitting.
     </td>
   </tr>
 </table>
@@ -77,6 +77,8 @@ Prefer a minimal interface?
 
 ```sh
 ./init --cli
+# or the shorter alias
+./init mini
 ```
 
 See the full flow, keybindings and catalog format in [TECHNICAL.md](TECHNICAL.md).
@@ -88,6 +90,7 @@ See the full flow, keybindings and catalog format in [TECHNICAL.md](TECHNICAL.md
 | Flag | What it does |
 | --- | --- |
 | `--cli` | Use the minimal inline interface |
+| `--mini` | Same as `--cli`; also available as `init mini` |
 | `--tui` | Use the framed full-screen interface |
 | `--dry-run` | Print commands instead of running them |
 | `--theme MODE` | Force `dark`, `light` or `auto` |

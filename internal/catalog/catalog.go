@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"init/internal/detect"
@@ -31,7 +32,7 @@ type NativeApp struct {
 	ID       string            `json:"id"`
 	Name     string            `json:"name"`
 	Desc     string            `json:"desc"`
-	Color    string            `json:"color"`
+	Category string            `json:"category"`
 	Packages map[string]string `json:"packages"` // package manager id -> package name
 	Repos    []string          `json:"repos"`    // repositories to enable first
 }
@@ -75,13 +76,13 @@ type Install struct {
 
 // ThirdParty is an application installed outside the distribution channels.
 type ThirdParty struct {
-	ID      string              `json:"id"`
-	Name    string              `json:"name"`
-	Desc    string              `json:"desc"`
-	Color   string              `json:"color"`
-	URL     string              `json:"url"`
-	Install *Install            `json:"install"`
-	ByPM    map[string]*Install `json:"by_pm"`
+	ID       string              `json:"id"`
+	Name     string              `json:"name"`
+	Desc     string              `json:"desc"`
+	Category string              `json:"category"`
+	URL      string              `json:"url"`
+	Install  *Install            `json:"install"`
+	ByPM     map[string]*Install `json:"by_pm"`
 }
 
 // Method returns the install method for a package manager. The per-manager
@@ -111,7 +112,8 @@ func (c Catalog) Repository(id string) (Repo, bool) {
 	return r, ok
 }
 
-// NativeFor returns the native apps installable with a package manager.
+// NativeFor returns the native apps installable with a package manager,
+// grouped by category and then sorted by name.
 func (c Catalog) NativeFor(pm string) []NativeApp {
 	out := make([]NativeApp, 0, len(c.Native))
 	for _, a := range c.Native {
@@ -119,7 +121,33 @@ func (c Catalog) NativeFor(pm string) []NativeApp {
 			out = append(out, a)
 		}
 	}
+	sortNative(out)
 	return out
+}
+
+// ThirdPartySorted returns the third-party apps grouped by category and sorted
+// by name.
+func (c Catalog) ThirdPartySorted() []ThirdParty {
+	out := make([]ThirdParty, len(c.ThirdParty))
+	copy(out, c.ThirdParty)
+	sort.SliceStable(out, func(i, j int) bool {
+		ci, cj := CategoryFor(out[i].Category), CategoryFor(out[j].Category)
+		if ci != cj {
+			return CategoryRank(ci) < CategoryRank(cj)
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out
+}
+
+func sortNative(apps []NativeApp) {
+	sort.SliceStable(apps, func(i, j int) bool {
+		ci, cj := CategoryFor(apps[i].Category), CategoryFor(apps[j].Category)
+		if ci != cj {
+			return CategoryRank(ci) < CategoryRank(cj)
+		}
+		return strings.ToLower(apps[i].Name) < strings.ToLower(apps[j].Name)
+	})
 }
 
 // ReposFor returns the repositories required by a set of native apps on a
@@ -241,6 +269,9 @@ func (c Catalog) Validate() error {
 			problems = append(problems, "duplicate native id "+a.ID)
 		}
 		seenNative[a.ID] = true
+		if !ValidCategory(a.Category) {
+			problems = append(problems, "native "+a.ID+": unknown category "+a.Category)
+		}
 		if len(a.Packages) == 0 {
 			problems = append(problems, "native "+a.ID+": no packages")
 		}
@@ -259,6 +290,9 @@ func (c Catalog) Validate() error {
 			problems = append(problems, "duplicate third-party id "+a.ID)
 		}
 		seenThird[a.ID] = true
+		if !ValidCategory(a.Category) {
+			problems = append(problems, "third-party "+a.ID+": unknown category "+a.Category)
+		}
 		methods := []*Install{a.Install}
 		for _, m := range a.ByPM {
 			methods = append(methods, m)

@@ -13,10 +13,11 @@ import (
 
 // Span is a run of text with one visual style.
 type Span struct {
-	Text      string
-	Color     string
-	Bold      bool
-	Underline bool
+	Text       string
+	Color      string
+	Background string
+	Bold       bool
+	Underline  bool
 }
 
 // Render turns spans into an ANSI string.
@@ -27,6 +28,9 @@ func Render(spans []Span) string {
 			continue
 		}
 		style := lipgloss.NewStyle().Foreground(lipgloss.Color(s.Color))
+		if s.Background != "" {
+			style = style.Background(lipgloss.Color(s.Background))
+		}
 		if s.Bold {
 			style = style.Bold(true)
 		}

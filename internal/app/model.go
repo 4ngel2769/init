@@ -57,6 +57,7 @@ type task struct {
 	detail   string
 	status   ui.TaskStatus
 	progress float64
+	apps     int // apps installed by this task, for the completion summary
 	run      func(context.Context) error
 }
 
@@ -76,8 +77,8 @@ type Model struct {
 
 	screen   screen
 	focus    int
-	platform int // platformServer, platformDesktop or platformLaptop
-	choice   int // yes/no cursor, and the platform picker before it is stored
+	platform int  // platformServer, platformDesktop or platformLaptop
+	choice   int  // yes/no cursor, and the platform picker before it is stored
 	active   bool // arrow keys have highlighted a yes/no option
 
 	info       detect.Info
@@ -94,22 +95,25 @@ type Model struct {
 	thirdSel   map[string]bool
 	nativeList ui.ListState
 	thirdList  ui.ListState
+	nativeRows []ui.ListItem
+	thirdRows  []ui.ListItem
+	showLegend bool
 
 	missing      []detect.MissingDep
 	depsChecked  bool
 	installDeps  bool
 	installError string
 
-	engine    *installer.Engine
-	tasks     []task
-	taskIndex int
+	engine     *installer.Engine
+	tasks      []task
+	taskIndex  int
 	installing bool
 	finished   bool
 	failed     bool
 
-	ctx    context.Context
-	cancel context.CancelFunc
-	log    *os.File
+	ctx     context.Context
+	cancel  context.CancelFunc
+	log     *os.File
 	logPath string
 
 	pendingInstall bool
@@ -283,9 +287,12 @@ func (m *Model) updateKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case screenInstall:
 		return m.keysInstall(key)
 	case screenDone:
-		if key == "enter" || key == "q" || key == " " {
+		switch key {
+		case "enter", "q", " ":
 			m.Close()
 			return m, tea.Quit
+		case "m", "e":
+			return m, m.enterNative()
 		}
 	}
 	return m, nil
@@ -479,18 +486,32 @@ func (m *Model) depsNo() tea.Cmd {
 
 func (m *Model) enterNative() tea.Cmd {
 	m.native = m.cat.NativeFor(m.info.PM.ID)
-	m.nativeList = ui.ListState{}
+	m.nativeRows = m.buildNativeRows()
 	m.screen = screenNative
 	m.focus = 0
+	m.showLegend = false
+	m.selectFirst(&m.nativeList, m.nativeRows)
 	return nil
 }
 
 func (m *Model) enterThird() tea.Cmd {
-	m.third = m.cat.ThirdParty
-	m.thirdList = ui.ListState{}
+	m.third = m.cat.ThirdPartySorted()
+	m.thirdRows = m.buildThirdRows()
 	m.screen = screenThird
 	m.focus = 0
+	m.showLegend = false
+	m.selectFirst(&m.thirdList, m.thirdRows)
 	return nil
+}
+
+// selectFirst resets a list to its first selectable row, skipping the leading
+// category header.
+func (m *Model) selectFirst(state *ui.ListState, rows []ui.ListItem) {
+	*state = ui.ListState{}
+	if first := ui.FirstSelectable(rows); first >= 0 {
+		state.Cursor = first
+	}
+	state.Clamp(len(rows), m.visible(len(rows)))
 }
 
 func (m *Model) enterReview() tea.Cmd {
@@ -523,15 +544,30 @@ func (m *Model) keysList(key string, state *ui.ListState, total int, choose func
 }
 
 func (m *Model) keysNative(key string) (tea.Model, tea.Cmd) {
-	total := len(m.native)
+	rows := m.nativeRows
+	visible := m.visible(len(rows))
 	switch key {
-	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end", "g", "G":
-		return m.keysList(key, &m.nativeList, total, nil)
+	case "up", "k":
+		ui.MoveSelectable(&m.nativeList, rows, -1, visible)
+	case "down", "j":
+		ui.MoveSelectable(&m.nativeList, rows, 1, visible)
+	case "pgup":
+		ui.MoveSelectable(&m.nativeList, rows, -visible, visible)
+	case "pgdown":
+		ui.MoveSelectable(&m.nativeList, rows, visible, visible)
+	case "home", "g":
+		ui.JumpSelectable(&m.nativeList, rows, ui.FirstSelectable(rows), visible)
+	case "end", "G":
+		ui.JumpSelectable(&m.nativeList, rows, ui.LastSelectable(rows), visible)
 	case " ":
-		if m.focus == 0 && total > 0 {
-			id := m.native[m.nativeList.Cursor].ID
-			m.nativeSel[id] = !m.nativeSel[id]
+		if m.focus == 0 {
+			if i := m.nativeAppAt(m.nativeList.Cursor); i >= 0 {
+				id := m.native[i].ID
+				m.nativeSel[id] = !m.nativeSel[id]
+			}
 		}
+	case "?":
+		m.showLegend = !m.showLegend
 	case "tab":
 		m.focus = (m.focus + 1) % 3
 	case "shift+tab":
@@ -556,25 +592,40 @@ func (m *Model) keysNative(key string) (tea.Model, tea.Cmd) {
 			return m, m.enterThird()
 		}
 	case "esc":
+		if m.showLegend {
+			m.showLegend = false
+			return m, nil
+		}
 		return m, m.enterDeps()
 	}
 	return m, nil
 }
 
 func (m *Model) keysThird(key string) (tea.Model, tea.Cmd) {
-	total := len(m.third)
-	avail := func(i int) bool { return m.third[i].Available(m.info.PM.ID) }
+	rows := m.thirdRows
+	visible := m.visible(len(rows))
 	switch key {
-	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end", "g", "G":
-		return m.keysList(key, &m.thirdList, total, nil)
+	case "up", "k":
+		ui.MoveSelectable(&m.thirdList, rows, -1, visible)
+	case "down", "j":
+		ui.MoveSelectable(&m.thirdList, rows, 1, visible)
+	case "pgup":
+		ui.MoveSelectable(&m.thirdList, rows, -visible, visible)
+	case "pgdown":
+		ui.MoveSelectable(&m.thirdList, rows, visible, visible)
+	case "home", "g":
+		ui.JumpSelectable(&m.thirdList, rows, ui.FirstSelectable(rows), visible)
+	case "end", "G":
+		ui.JumpSelectable(&m.thirdList, rows, ui.LastSelectable(rows), visible)
 	case " ":
-		if m.focus == 0 && total > 0 {
-			i := m.thirdList.Cursor
-			if avail(i) {
+		if m.focus == 0 {
+			if i := m.thirdAppAt(m.thirdList.Cursor); i >= 0 && m.third[i].Available(m.info.PM.ID) {
 				id := m.third[i].ID
 				m.thirdSel[id] = !m.thirdSel[id]
 			}
 		}
+	case "?":
+		m.showLegend = !m.showLegend
 	case "tab":
 		m.focus = (m.focus + 1) % 3
 	case "shift+tab":
@@ -599,6 +650,10 @@ func (m *Model) keysThird(key string) (tea.Model, tea.Cmd) {
 			return m, m.enterReview()
 		}
 	case "esc":
+		if m.showLegend {
+			m.showLegend = false
+			return m, nil
+		}
 		return m, m.enterNative()
 	}
 	return m, nil
@@ -637,6 +692,10 @@ func (m *Model) keysInstall(key string) (tea.Model, tea.Cmd) {
 	case "r":
 		if m.failed && !m.installing {
 			return m, m.retryTask()
+		}
+	case "s":
+		if m.failed && !m.installing {
+			return m, m.skipTask()
 		}
 	}
 	return m, nil
@@ -711,16 +770,24 @@ func (m *Model) handleTaskDone(msg taskDoneMsg) (tea.Model, tea.Cmd) {
 	t.status = ui.TaskDone
 	t.progress = 1
 	m.failed = false
-	next := msg.index + 1
-	if next >= len(m.tasks) {
-		m.installing = false
-		m.finished = true
-		m.screen = screenDone
-		return m, nil
+	return m, m.advance(msg.index)
+}
+
+// advance starts the next pending task after from, skipping tasks the user
+// already chose to skip. When none remain the run is complete.
+func (m *Model) advance(from int) tea.Cmd {
+	for next := from + 1; next < len(m.tasks); next++ {
+		if m.tasks[next].status == ui.TaskSkipped {
+			continue
+		}
+		m.tasks[next].status = ui.TaskRunning
+		m.installing = true
+		return m.runTask(next)
 	}
-	m.tasks[next].status = ui.TaskRunning
-	m.installing = true
-	return m, m.runTask(next)
+	m.installing = false
+	m.finished = true
+	m.screen = screenDone
+	return nil
 }
 
 func (m *Model) runTask(i int) tea.Cmd {
@@ -783,6 +850,25 @@ func (m *Model) retryTask() tea.Cmd {
 			}
 			return m.runTask(i)
 		}
+	}
+	return nil
+}
+
+// skipTask marks the failed task skipped and continues with the rest of the
+// run instead of quitting or retrying.
+func (m *Model) skipTask() tea.Cmd {
+	for i := range m.tasks {
+		if m.tasks[i].status != ui.TaskFailed {
+			continue
+		}
+		m.tasks[i].status = ui.TaskSkipped
+		m.tasks[i].detail = ""
+		m.failed = false
+		m.installError = ""
+		if m.ctx == nil {
+			m.ctx, m.cancel = context.WithCancel(context.Background())
+		}
+		return m.advance(i)
 	}
 	return nil
 }

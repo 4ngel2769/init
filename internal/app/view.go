@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/lrstanley/bubblezone"
 
+	"init/internal/catalog"
 	"init/internal/detect"
 	"init/internal/theme"
 	"init/internal/ui"
@@ -62,10 +63,10 @@ func (m *Model) anchorBottom(body string) string {
 func (m *Model) frameBody(width int) string {
 	parts := []string{m.screenBody(width)}
 	if row := m.actionRow(); row != "" {
-		parts = append(parts, "", row)
+		parts = append(parts, "", ui.Center(row, width))
 	}
 	if row := m.hintRow(width); row != "" {
-		parts = append(parts, row)
+		parts = append(parts, ui.Center(row, width))
 	}
 	return strings.Join(parts, "\n")
 }
@@ -106,17 +107,66 @@ func (m *Model) heading(text string) string {
 	return m.pal.Style(m.pal.Text).Bold(true).Render(text)
 }
 
+// title is the centred screen heading used by every screen.
+func (m *Model) title(width int, text string) string {
+	return ui.Center(m.heading(text), width)
+}
+
 func (m *Model) note(text string) string {
 	return m.pal.Style(m.pal.Muted).Render(text)
 }
 
+// centeredNote is a muted subtitle centred under a title.
+func (m *Model) centeredNote(width int, text string) string {
+	return ui.Center(m.note(text), width)
+}
+
+// panel lays out a centred title above a block of lines that is itself centred
+// as a unit, so rows keep their relative alignment.
+func (m *Model) panel(width int, title string, lines ...string) string {
+	out := []string{m.title(width, title)}
+	if block := strings.Join(lines, "\n"); block != "" {
+		out = append(out, "", centerBlock(block, width))
+	}
+	return strings.Join(out, "\n")
+}
+
+// centerBlock shifts each non-empty line of a block by the same amount so the
+// block sits in the middle of width without losing its internal alignment.
+func centerBlock(block string, width int) string {
+	lines := strings.Split(block, "\n")
+	widest := 0
+	for _, line := range lines {
+		if w := ui.Width(line); w > widest {
+			widest = w
+		}
+	}
+	pad := (width - widest) / 2
+	if pad <= 0 {
+		return block
+	}
+	prefix := strings.Repeat(" ", pad)
+	for i, line := range lines {
+		if line != "" {
+			lines[i] = prefix + line
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (m *Model) bodyWelcome(width int) string {
+	banner := m.pal.BoldStyle(m.pal.Info).Render("init")
+	rule := m.pal.Style(m.pal.Border).Render(strings.Repeat("─", 7))
 	lines := []string{
-		ui.MarkupText(m.pal, "Welcome {accent:"+m.username+"} to the {key:init} setup."),
 		"",
-		m.note("A few short steps: identify this machine, pick software, install."),
+		ui.Center(banner, width),
+		ui.Center(rule, width),
+		ui.Center(m.note("set up a fresh Linux machine"), width),
 		"",
-		ui.MarkupText(m.pal, "Press {key:Enter} to proceed."),
+		ui.Center(ui.MarkupText(m.pal, "Welcome {accent:"+m.username+"}"), width),
+		"",
+		ui.Center(ui.MarkupText(m.pal, "Press {key:Enter} to begin."), width),
+		"",
 	}
 	return strings.Join(lines, "\n")
 }
@@ -142,20 +192,16 @@ func (m *Model) bodyPlatform(width int) string {
 		Focused:   true,
 		Zones:     true,
 	})
-	return strings.Join([]string{
-		m.heading("What kind of machine is this?"),
-		"",
+	return m.panel(width, "What kind of machine is this?",
 		picker,
 		m.note(desc),
-	}, "\n")
+	)
 }
 
 func (m *Model) bodyDetect(width int) string {
-	return strings.Join([]string{
-		m.heading("Checking your system"),
-		"",
+	return m.panel(width, "Checking your system",
 		ui.Render(spinnerRow(m.pal, m.frame, "Detecting distribution and package manager")),
-	}, "\n")
+	)
 }
 
 func (m *Model) bodyConfirm(width int) string {
@@ -164,15 +210,12 @@ func (m *Model) bodyConfirm(width int) string {
 	if pm == "" {
 		pm = "no package manager"
 	}
-	lines := []string{
-		m.heading("Is this right?"),
-		"",
+	return m.panel(width, "Is this right?",
 		ui.MarkupText(m.pal, "{muted:Distribution}  "+distro),
 		ui.MarkupText(m.pal, "{muted:Packages}      "+pm),
 		"",
-		"Use these? " + m.choiceRow(),
-	}
-	return strings.Join(lines, "\n")
+		"Use these? "+m.choiceRow(),
+	)
 }
 
 func (m *Model) bodyDistro(width int) string {
@@ -189,12 +232,12 @@ func (m *Model) bodyDistro(width int) string {
 		Zones:   true,
 	})
 	return strings.Join([]string{
-		m.heading("Choose your distribution"),
-		m.note("Detection did not match; pick the closest system."),
+		m.title(width, "Choose your distribution"),
+		m.centeredNote(width, "Detection did not match; pick the closest system."),
 		"",
 		list,
 		"",
-		m.note(ui.ListCount(m.distroState, len(detect.Options), visible)),
+		ui.Center(m.note(ui.ListCount(m.distroState, len(detect.Options), visible)), width),
 	}, "\n")
 }
 
@@ -212,96 +255,106 @@ func (m *Model) bodyPM(width int) string {
 		Zones:   true,
 	})
 	return strings.Join([]string{
-		m.heading("Choose your package manager"),
+		m.title(width, "Choose your package manager"),
 		"",
 		list,
 		"",
-		m.note(ui.ListCount(m.pmState, len(m.pmOptions), visible)),
+		ui.Center(m.note(ui.ListCount(m.pmState, len(m.pmOptions), visible)), width),
 	}, "\n")
 }
 
 func (m *Model) bodyDeps(width int) string {
-	return strings.Join([]string{
-		m.heading("Checking dependencies"),
-		"",
+	return m.panel(width, "Checking dependencies",
 		ui.Render(spinnerRow(m.pal, m.frame, "Looking for curl, git, tar, unzip")),
-	}, "\n")
+	)
 }
 
 func (m *Model) bodyDepsConfirm(width int) string {
-	names := make([]string, 0, len(m.missing))
+	lines := make([]string, 0, len(m.missing)+3)
 	for _, d := range m.missing {
-		names = append(names, missingLabel(d))
-	}
-	lines := []string{
-		m.heading("Missing tools"),
-		"",
-	}
-	for _, name := range names {
-		lines = append(lines, "  "+m.note("○")+" "+name)
+		lines = append(lines, "  "+m.note("○")+" "+missingLabel(d))
 	}
 	lines = append(lines,
 		"",
 		ui.MarkupText(m.pal, "Install them with "+m.info.PM.Name+"? ")+m.choiceRow(),
 	)
-	return strings.Join(lines, "\n")
+	return m.panel(width, "Missing tools", lines...)
 }
 
 func (m *Model) bodyNative(width int) string {
-	total := len(m.native)
-	visible := m.visible(total)
+	if m.showLegend {
+		return m.bodyLegend(width, "First-party software")
+	}
+	visible := m.visible(len(m.nativeRows))
 	list := ui.RenderList(m.pal, ui.ListOptions{
-		Prefix:   "native",
-		Items:    m.nativeItems(),
-		State:    m.nativeList,
-		Selected: m.nativeSel,
-		Visible:  visible,
-		Width:    width,
-		Fade:     m.cfg.List.Fade,
-		Focused:  true,
-		Zones:    true,
+		Prefix:    "native",
+		Items:     m.nativeRows,
+		State:     m.nativeList,
+		Selected:  m.nativeSel,
+		Visible:   visible,
+		Width:     width,
+		NameWidth: ui.AppNameWidth,
+		Frame:     m.frame,
+		Fade:      m.cfg.List.Fade,
+		Focused:   true,
+		Zones:     true,
 	})
 	chosen := len(m.selectedNative())
 	return strings.Join([]string{
-		m.heading("First-party software"),
-		m.note("From your distribution's own repositories."),
+		m.title(width, "First-party software"),
+		m.centeredNote(width, "From your distribution's own repositories."),
 		"",
 		list,
 		"",
-		m.note(fmt.Sprintf("%s   %d selected", ui.ListCount(m.nativeList, total, visible), chosen)),
+		ui.Center(m.note(fmt.Sprintf("%s   %d selected", ui.SelectableCount(m.nativeList, m.nativeRows, visible), chosen)), width),
 	}, "\n")
 }
 
 func (m *Model) bodyThird(width int) string {
-	total := len(m.third)
-	visible := m.visible(total)
+	if m.showLegend {
+		return m.bodyLegend(width, "Third-party software")
+	}
+	visible := m.visible(len(m.thirdRows))
 	list := ui.RenderList(m.pal, ui.ListOptions{
-		Prefix:   "third",
-		Items:    m.thirdItems(),
-		State:    m.thirdList,
-		Selected: m.thirdSel,
-		Visible:  visible,
-		Width:    width,
-		Fade:     m.cfg.List.Fade,
-		Focused:  true,
-		ShowMeta: true,
-		Zones:    true,
+		Prefix:    "third",
+		Items:     m.thirdRows,
+		State:     m.thirdList,
+		Selected:  m.thirdSel,
+		Visible:   visible,
+		Width:     width,
+		NameWidth: ui.AppNameWidth,
+		Frame:     m.frame,
+		Fade:      m.cfg.List.Fade,
+		Focused:   true,
+		ShowMeta:  true,
+		Zones:     true,
 	})
 	chosen := len(m.selectedThird())
 	return strings.Join([]string{
-		m.heading("Third-party software"),
-		m.note("Upstream releases, installers and AUR packages."),
+		m.title(width, "Third-party software"),
+		m.centeredNote(width, "Upstream releases, installers and AUR packages."),
 		"",
 		list,
 		"",
-		m.note(fmt.Sprintf("%s   %d selected", ui.ListCount(m.thirdList, total, visible), chosen)),
+		ui.Center(m.note(fmt.Sprintf("%s   %d selected", ui.SelectableCount(m.thirdList, m.thirdRows, visible), chosen)), width),
 	}, "\n")
+}
+
+// bodyLegend explains the category colours. It replaces the list so the user
+// can open it with ? and close it again without losing their selection.
+func (m *Model) bodyLegend(width int, heading string) string {
+	lines := []string{m.note("Every app name is coloured by its category."), ""}
+	for _, c := range catalog.Categories() {
+		color := m.pal.Color(c.Color)
+		swatch := m.pal.Style(color).Bold(true).Render("●")
+		lines = append(lines, "  "+swatch+"  "+m.pal.Style(color).Bold(true).Render(c.Label))
+	}
+	lines = append(lines, "", m.note("Press ? or Esc to return to the list."))
+	return m.panel(width, heading, lines...)
 }
 
 func (m *Model) bodyReview(width int) string {
 	lines := []string{
-		m.heading("Ready to install"),
-		"",
 		ui.MarkupText(m.pal, "{muted:Machine}   "+m.platformName()+" / "+m.info.Distro.Pretty()),
 		ui.MarkupText(m.pal, "{muted:Software}  "+m.summary()),
 		"",
@@ -309,13 +362,11 @@ func (m *Model) bodyReview(width int) string {
 	for _, task := range m.taskPreview() {
 		lines = append(lines, "  "+m.pal.Style(m.pal.Selectable).Render("•")+" "+task)
 	}
-	return strings.Join(lines, "\n")
+	return m.panel(width, "Ready to install", lines...)
 }
 
 func (m *Model) bodyInstall(width int) string {
 	lines := []string{
-		m.heading("Installing"),
-		"",
 		ui.RenderTasks(m.pal, m.taskViews(), m.frame, width),
 		"",
 		ui.ProgressBar(m.pal, width, m.progress()),
@@ -324,19 +375,32 @@ func (m *Model) bodyInstall(width int) string {
 	if m.failed {
 		lines = append(lines, "", ui.MarkupText(m.pal, "{err:"+firstLine(m.installError)+"}"))
 	}
-	return strings.Join(lines, "\n")
+	return m.panel(width, "Installing", lines...)
 }
 
 func (m *Model) bodyDone(width int) string {
+	installed := m.installedApps()
+	summary := "No apps installed"
+	switch {
+	case installed == 1:
+		summary = "1 app installed"
+	case installed > 1:
+		summary = fmt.Sprintf("%d apps installed", installed)
+	}
+	check := m.pal.Style(m.pal.Success).Bold(true).Render("✔")
 	lines := []string{
-		m.heading("Setup complete"),
+		ui.Center(check+" "+m.heading("Setup complete"), width),
+		ui.Center(m.pal.Style(m.pal.Border).Render(strings.Repeat("─", min(width, 24))), width),
 		"",
-		ui.MarkupText(m.pal, fmt.Sprintf("{ok:%d task(s)} finished.", len(m.tasks))),
+		ui.Center(m.pal.Style(m.pal.Success).Bold(true).Render(summary), width),
+	}
+	if n := m.skippedCount(); n > 0 {
+		lines = append(lines, ui.Center(m.pal.Style(m.pal.Warning).Render(fmt.Sprintf("%d task(s) skipped", n)), width))
 	}
 	if m.logPath != "" {
-		lines = append(lines, m.note("log: "+m.logPath))
+		lines = append(lines, "", ui.Center(m.note("log: "+m.logPath), width))
 	}
-	lines = append(lines, "", m.note("Close this window or press q."))
+	lines = append(lines, "", ui.Center(m.note("Add more software below, or quit when you are done."), width))
 	return strings.Join(lines, "\n")
 }
 
@@ -378,34 +442,36 @@ func (m *Model) hintRow(width int) string {
 	return ui.RenderHints(m.pal, hints, "  ", width)
 }
 
+// hints lists the keys that are not already spelled out by an action button or
+// a rendered choice, so the footer never repeats the body.
 func (m *Model) hints() []ui.Hint {
 	switch m.screen {
-	case screenWelcome:
-		return []ui.Hint{{Key: "Enter", Label: "proceed"}}
 	case screenPlatform:
-		return []ui.Hint{{Key: "←→", Label: "choose"}, {Key: "Enter", Label: "continue"}}
+		return []ui.Hint{{Key: "←→", Label: "choose"}}
 	case screenConfirm, screenDepsConfirm:
-		return []ui.Hint{{Key: "y", Label: "yes"}, {Key: "n", Label: "no"}, {Key: "←→", Label: "highlight"}}
+		// The yes/no choices are drawn in the body; only the arrow hint is new.
+		return []ui.Hint{{Key: "←→", Label: "highlight"}}
 	case screenDistro, screenPM:
 		return []ui.Hint{{Key: "↑↓", Label: "move"}, {Key: "Enter", Label: "choose"}}
 	case screenNative, screenThird:
+		if m.showLegend {
+			return []ui.Hint{{Key: "?", Label: "close legend"}}
+		}
 		return []ui.Hint{
 			{Key: "↑↓", Label: "move"},
 			{Key: "space", Label: "select"},
 			{Key: "Tab", Label: "focus"},
-			{Key: "b", Label: "back"},
-			{Key: "c", Label: "continue"},
+			{Key: "?", Label: "legend"},
 		}
-	case screenReview:
-		return []ui.Hint{{Key: "Enter", Label: "install"}, {Key: "b", Label: "back"}}
 	case screenInstall:
 		if m.failed {
-			return []ui.Hint{{Key: "r", Label: "retry"}, {Key: "q", Label: "quit"}}
+			// Retry, skip and quit are action buttons.
+			return nil
 		}
 		return []ui.Hint{{Key: "q", Label: "quit"}}
-	case screenDone:
-		return []ui.Hint{{Key: "q", Label: "quit"}}
 	}
+	// Welcome, review and done show their primary action as a button or a
+	// sentence in the body.
 	return nil
 }
 

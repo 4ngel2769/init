@@ -7,6 +7,7 @@ import (
 	zone "github.com/lrstanley/bubblezone"
 
 	"init/internal/detect"
+	"init/internal/ui"
 )
 
 // actionButton is one footer button on the current screen.
@@ -40,11 +41,15 @@ func (m *Model) actions() []actionButton {
 		if m.failed {
 			return []actionButton{
 				{key: "r", label: "etry", color: m.pal.Warning, zone: "install:retry"},
+				{key: "s", label: "kip", color: m.pal.Info, zone: "install:skip"},
 				{key: "q", label: "uit", color: m.pal.Secondary, zone: "install:quit"},
 			}
 		}
 	case screenDone:
-		return []actionButton{{key: "q", label: "uit", color: m.pal.Secondary, zone: "done:quit"}}
+		return []actionButton{
+			{key: "m", label: "ore software", color: m.pal.Primary, zone: "done:more"},
+			{key: "q", label: "uit", color: m.pal.Secondary, zone: "done:quit"},
+		}
 	}
 	return nil
 }
@@ -99,19 +104,23 @@ func (m *Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			return m.updateKeys(tea.KeyMsg{Type: tea.KeyEnter})
 		}
 	case screenNative:
-		total := len(m.native)
+		total := len(m.nativeRows)
 		if i, ok := rowHit("native", m.nativeList, total, m.visible(total), msg); ok {
-			m.nativeList.Jump(i, total, m.visible(total))
-			id := m.native[i].ID
-			m.nativeSel[id] = !m.nativeSel[id]
+			if app := m.nativeAppAt(i); app >= 0 {
+				ui.JumpSelectable(&m.nativeList, m.nativeRows, i, m.visible(total))
+				id := m.native[app].ID
+				m.nativeSel[id] = !m.nativeSel[id]
+			}
 		}
 	case screenThird:
-		total := len(m.third)
+		total := len(m.thirdRows)
 		if i, ok := rowHit("third", m.thirdList, total, m.visible(total), msg); ok {
-			m.thirdList.Jump(i, total, m.visible(total))
-			if m.third[i].Available(m.info.PM.ID) {
-				id := m.third[i].ID
-				m.thirdSel[id] = !m.thirdSel[id]
+			if app := m.thirdAppAt(i); app >= 0 {
+				ui.JumpSelectable(&m.thirdList, m.thirdRows, i, m.visible(total))
+				if m.third[app].Available(m.info.PM.ID) {
+					id := m.third[app].ID
+					m.thirdSel[id] = !m.thirdSel[id]
+				}
 			}
 		}
 	}
@@ -131,11 +140,11 @@ func (m *Model) wheel(msg tea.MouseMsg) tea.Model {
 		total := len(m.pmOptions)
 		m.pmState.Move(delta, total, m.visible(total))
 	case screenNative:
-		total := len(m.native)
-		m.nativeList.Move(delta, total, m.visible(total))
+		total := len(m.nativeRows)
+		ui.MoveSelectable(&m.nativeList, m.nativeRows, delta, m.visible(total))
 	case screenThird:
-		total := len(m.third)
-		m.thirdList.Move(delta, total, m.visible(total))
+		total := len(m.thirdRows)
+		ui.MoveSelectable(&m.thirdList, m.thirdRows, delta, m.visible(total))
 	}
 	return m
 }
@@ -158,9 +167,13 @@ func (m *Model) trigger(zoneID string) (tea.Model, tea.Cmd) {
 		return m, m.startInstall()
 	case "install:retry":
 		return m, m.retryTask()
+	case "install:skip":
+		return m, m.skipTask()
 	case "install:quit", "done:quit":
 		m.Close()
 		return m, tea.Quit
+	case "done:more":
+		return m, m.enterNative()
 	}
 	return m, nil
 }

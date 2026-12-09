@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"init/internal/catalog"
 	"init/internal/detect"
 	"init/internal/ui"
 )
@@ -66,6 +67,7 @@ func (m *Model) buildTasks() {
 			m.tasks = append(m.tasks, task{
 				title:    "Installing native packages [" + strings.Join(pkgs, ", ") + "]",
 				progress: -1,
+				apps:     len(selected),
 				run: func(ctx context.Context) error {
 					return m.engine.InstallPackages(ctx, pkgs...)
 				},
@@ -78,6 +80,7 @@ func (m *Model) buildTasks() {
 		m.tasks = append(m.tasks, task{
 			title:    "Installing " + app.Name,
 			progress: -1,
+			apps:     1,
 			run: func(ctx context.Context) error {
 				return m.engine.InstallThirdParty(ctx, app)
 			},
@@ -136,31 +139,59 @@ func repoLabel(url string) string {
 	return s
 }
 
-// nativeItems builds the rows for the first-party list.
-func (m *Model) nativeItems() []ui.ListItem {
-	items := make([]ui.ListItem, 0, len(m.native))
-	for _, a := range m.native {
+// categoryHeader builds the non-selectable group title row.
+func (m *Model) categoryHeader(cat catalog.Category) ui.ListItem {
+	info := catalog.CategoryInfoFor(cat)
+	return ui.ListItem{
+		Header:      true,
+		Name:        info.Label,
+		HeaderColor: m.pal.Color(info.Color),
+	}
+}
+
+// categoryColor is the name colour shared by every app in a category.
+func (m *Model) categoryColor(cat catalog.Category) string {
+	return m.pal.Color(catalog.CategoryColor(cat))
+}
+
+// buildNativeRows groups the first-party apps by category, inserting a header
+// before each group. Non-header rows map 1:1 to m.native.
+func (m *Model) buildNativeRows() []ui.ListItem {
+	items := make([]ui.ListItem, 0, len(m.native)+len(catalog.Categories()))
+	var last catalog.Category
+	for i, a := range m.native {
+		cat := catalog.CategoryFor(a.Category)
+		if i == 0 || cat != last {
+			items = append(items, m.categoryHeader(cat))
+			last = cat
+		}
 		items = append(items, ui.ListItem{
 			ID:        a.ID,
 			Name:      a.Name,
 			Desc:      a.Desc,
-			NameColor: m.pal.Color(a.Color),
+			NameColor: m.categoryColor(cat),
 		})
 	}
 	return items
 }
 
-// thirdItems builds the rows for the third-party list. The repository label is
-// bracketed and muted, matching the annotation style in the brief.
-func (m *Model) thirdItems() []ui.ListItem {
-	items := make([]ui.ListItem, 0, len(m.third))
-	for _, a := range m.third {
+// buildThirdRows groups the third-party apps by category. The repository label
+// is bracketed and muted, matching the annotation style in the brief.
+func (m *Model) buildThirdRows() []ui.ListItem {
+	items := make([]ui.ListItem, 0, len(m.third)+len(catalog.Categories()))
+	var last catalog.Category
+	for i, a := range m.third {
+		cat := catalog.CategoryFor(a.Category)
+		if i == 0 || cat != last {
+			items = append(items, m.categoryHeader(cat))
+			last = cat
+		}
 		item := ui.ListItem{
 			ID:        a.ID,
 			Name:      a.Name,
 			Meta:      repoLabel(a.URL),
 			Desc:      a.Desc,
-			NameColor: m.pal.Color(a.Color),
+			NameColor: m.categoryColor(cat),
 		}
 		if !a.Available(m.info.PM.ID) {
 			item.Disabled = true
@@ -169,6 +200,55 @@ func (m *Model) thirdItems() []ui.ListItem {
 		items = append(items, item)
 	}
 	return items
+}
+
+// nativeAppAt maps a list row back to an index in m.native, or -1 for a
+// category header.
+func (m *Model) nativeAppAt(row int) int {
+	return appAtRow(m.nativeRows, row, len(m.native))
+}
+
+func (m *Model) thirdAppAt(row int) int {
+	return appAtRow(m.thirdRows, row, len(m.third))
+}
+
+func appAtRow(rows []ui.ListItem, row, apps int) int {
+	if row < 0 || row >= len(rows) || rows[row].Header {
+		return -1
+	}
+	index := 0
+	for i := 0; i < row; i++ {
+		if !rows[i].Header {
+			index++
+		}
+	}
+	if index >= apps {
+		return -1
+	}
+	return index
+}
+
+// skippedCount reports how many tasks the user skipped after a failure.
+func (m *Model) skippedCount() int {
+	n := 0
+	for _, t := range m.tasks {
+		if t.status == ui.TaskSkipped {
+			n++
+		}
+	}
+	return n
+}
+
+// installedApps counts the apps whose install task finished successfully, so
+// the completion screen reports real installs rather than selections.
+func (m *Model) installedApps() int {
+	n := 0
+	for _, t := range m.tasks {
+		if t.status == ui.TaskDone {
+			n += t.apps
+		}
+	}
+	return n
 }
 
 // distroItems builds the manual distribution rows.

@@ -34,6 +34,7 @@ func run(args []string) int {
 
 	var (
 		cliMode     = fs.Bool("cli", false, "use the minimal inline interface")
+		miniMode    = fs.Bool("mini", false, "use the minimal inline interface (alias for --cli)")
 		tuiMode     = fs.Bool("tui", false, "use the framed full-screen interface")
 		dryRun      = fs.Bool("dry-run", false, "print commands instead of running them")
 		themeFlag   = fs.String("theme", "", "force the palette: dark or light")
@@ -48,15 +49,25 @@ func run(args []string) int {
 		return 2
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(os.Stderr, "init: unexpected argument %q\n", fs.Arg(0))
-		return 2
+		for _, arg := range fs.Args() {
+			switch arg {
+			case "mini", "cli":
+				*cliMode = true
+			default:
+				fmt.Fprintf(os.Stderr, "init: unexpected argument %q\n", arg)
+				return 2
+			}
+		}
+	}
+	if *miniMode {
+		*cliMode = true
 	}
 	if *showVersion {
 		fmt.Printf("init %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
 		return 0
 	}
 	if *cliMode && *tuiMode {
-		fmt.Fprintln(os.Stderr, "init: --cli and --tui cannot be combined")
+		fmt.Fprintln(os.Stderr, "init: --cli/--mini and --tui cannot be combined")
 		return 2
 	}
 	if *themeFlag != "" && *themeFlag != "dark" && *themeFlag != "light" && *themeFlag != "auto" {
@@ -135,9 +146,11 @@ func usage(w interface{ Write([]byte) (int, error) }) {
 
 Usage:
   init [flags]
+  init mini
 
 Flags:
   --cli            minimal inline interface
+  --mini           minimal inline interface (same as --cli)
   --tui            framed full-screen interface
   --dry-run        print commands instead of running them
   --theme MODE     dark, light or auto

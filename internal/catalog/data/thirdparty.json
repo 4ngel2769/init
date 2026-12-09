@@ -4,7 +4,7 @@
       "id": "flow",
       "name": "flow",
       "desc": "tui network monitor",
-      "color": "lime",
+      "category": "util",
       "url": "https://github.com/programmersd21/flow",
       "install": {
         "type": "release",
@@ -18,7 +18,7 @@
       "id": "lazygit",
       "name": "lazygit",
       "desc": "terminal git ui",
-      "color": "yellow",
+      "category": "dev",
       "url": "https://github.com/jesseduffield/lazygit",
       "install": {
         "type": "release",
@@ -33,7 +33,7 @@
       "id": "yazi",
       "name": "yazi",
       "desc": "terminal file manager",
-      "color": "lightblue",
+      "category": "util",
       "url": "https://github.com/sxyazi/yazi",
       "install": {
         "type": "release",
@@ -48,7 +48,7 @@
       "id": "starship",
       "name": "starship",
       "desc": "shell prompt",
-      "color": "purple",
+      "category": "dev",
       "url": "https://starship.rs",
       "install": {
         "type": "script",
@@ -61,7 +61,7 @@
       "id": "neovim-appimage",
       "name": "neovim (appimage)",
       "desc": "portable nvim build",
-      "color": "lime",
+      "category": "dev",
       "url": "https://github.com/neovim/neovim",
       "install": {
         "type": "appimage",
@@ -74,7 +74,7 @@
       "id": "brave",
       "name": "brave",
       "desc": "private browser",
-      "color": "orange",
+      "category": "web",
       "url": "https://brave.com",
       "install": {
         "type": "script",
@@ -86,7 +86,7 @@
       "id": "zoxide",
       "name": "zoxide",
       "desc": "smarter cd",
-      "color": "peach",
+      "category": "util",
       "url": "https://github.com/ajeetdsouza/zoxide",
       "install": {
         "type": "script",
@@ -98,7 +98,7 @@
       "id": "btop",
       "name": "btop",
       "desc": "resource monitor (static)",
-      "color": "yellow",
+      "category": "util",
       "url": "https://github.com/aristocratos/btop",
       "install": {
         "type": "release",
@@ -113,7 +113,7 @@
       "id": "downgrade",
       "name": "downgrade",
       "desc": "pacman package downgrader",
-      "color": "blurple",
+      "category": "util",
       "url": "https://github.com/archlinux/downgrade",
       "by_pm": {
         "pacman": {

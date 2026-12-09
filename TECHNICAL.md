@@ -63,7 +63,10 @@ and finally one task per third-party app so a failure stays isolated.
 | `y` / `n` | Answer a yes/no prompt directly |
 | `b` | Go back |
 | `c` | Continue |
+| `?` | Show or hide the category legend |
 | `r` | Retry a failed install |
+| `s` | Skip the failed task and continue |
+| `m` | Add more software from the completion screen |
 | `q` | Quit |
 | `Ctrl+C` | Quit |
 
@@ -71,7 +74,22 @@ Mouse clicks activate buttons and rows; the wheel scrolls lists.
 
 Lists show at most 15 rows. When there are more, the last three rows fade and
 the selector stays five rows above the bottom edge while scrolling. `✔` marks a
-finished task, `○` a pending one, and a spinner the running one.
+finished task, `○` a pending one, and a spinner the running one. The selected
+row is drawn inverted — the highlight colour becomes the background and the
+canvas becomes the text — so it stays readable at a glance.
+
+Apps are grouped under a category header and every app name takes its category
+colour, so a colour always means the same thing. The software lists give every
+app name a fixed 12-cell column: shorter names are padded and longer names
+scroll horizontally with a soft fade at both edges, keeping every `-` that
+introduces a description or source on the same vertical line. Category headers
+are not selectable; `↑`/`↓`, `PgUp`/`PgDn` and `Home`/`End` step over them.
+Press `?` to open the legend and `?` or `Esc` to close it.
+
+Titles, controls and the footer are centred; list rows stay flush left so the
+fixed columns line up. The completion screen reports how many apps were
+installed, notes any skipped tasks, shows the log path, and offers to add more
+software or quit.
 
 Only three animations are used: the blinking cursor, task spinners and a linear
 progress bar.
@@ -136,7 +154,7 @@ at startup.
       "id": "vlc",
       "name": "vlc",
       "desc": "media player",
-      "color": "orange",
+      "category": "media",
       "packages": {
         "dnf": "vlc",
         "apt": "vlc",
@@ -155,6 +173,10 @@ means the app cannot be installed with that manager. `repos` is optional and is
 filtered by distribution family, so `rpmfusion-free` only applies to Fedora,
 `packman` to openSUSE and `arch-multilib` to Arch. Packages without a `repos`
 entry install directly.
+
+`category` groups the entry and chooses its colour. The values are `web`,
+`comms`, `dev`, `media`, `gaming`, `security` and `util`. An empty or unknown
+value falls back to `util`.
 
 ### Repository entries
 
@@ -193,7 +215,7 @@ Pick one install method; `by_pm` can override it for specific managers.
       "id": "lazygit",
       "name": "lazygit",
       "desc": "terminal git ui",
-      "color": "yellow",
+      "category": "dev",
       "url": "https://github.com/jesseduffield/lazygit",
       "install": {
         "type": "release",
@@ -231,7 +253,7 @@ A per-manager override is useful when the best method differs by distribution:
   "id": "downgrade",
   "name": "downgrade",
   "desc": "pacman package downgrader",
-  "color": "blurple",
+  "category": "util",
   "url": "https://github.com/archlinux/downgrade",
   "by_pm": {
     "pacman": {
@@ -265,7 +287,7 @@ The install log is written to `~/.local/state/init/init.log`.
   commands that need system access.
 - Archive extraction rejects entries that escape the destination directory.
 - A failed task stops the run; `r` retries that task without repeating earlier
-  successes.
+  successes, and `s` skips it and continues with the remaining tasks.
 - `NO_COLOR` and redirected output degrade cleanly to plain text.
 
 ## Development
