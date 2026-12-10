@@ -8,13 +8,13 @@ import (
 
 func TestMarkupPlainText(t *testing.T) {
 	cases := map[string]string{
-		"{y}es":            "[y]es",
-		"{n}o":             "[n]o",
-		"{key:Enter}":      "[Enter]",
+		"{y}es":             "[y]es",
+		"{n}o":              "[n]o",
+		"{key:Enter}":       "[Enter]",
 		"{primary:install}": "[i]nstall",
-		"{secondary:back}": "[b]ack",
-		"{ok:done}":        "done",
-		"{muted:note}":     "note",
+		"{secondary:back}":  "[b]ack",
+		"{ok:done}":         "done",
+		"{muted:note}":      "note",
 	}
 	for in, want := range cases {
 		if got := MarkupPlain(in); got != want {

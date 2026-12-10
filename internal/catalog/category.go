@@ -11,9 +11,12 @@ const (
 	CategoryWeb      Category = "web"
 	CategoryComms    Category = "comms"
 	CategoryDev      Category = "dev"
+	CategoryAI       Category = "ai"
+	CategoryEditor   Category = "editor"
 	CategoryMedia    Category = "media"
 	CategoryGaming   Category = "gaming"
 	CategorySecurity Category = "security"
+	CategoryOSINT    Category = "osint"
 	CategoryUtil     Category = "util"
 )
 
@@ -30,10 +33,13 @@ var categoryList = []CategoryInfo{
 	{CategoryWeb, "Browsers & web", "orange"},
 	{CategoryComms, "Communication", "peach"},
 	{CategoryDev, "Development", "lime"},
+	{CategoryAI, "Artificial intelligence", "blurple"},
+	{CategoryEditor, "Code editors", "lightblue"},
 	{CategoryMedia, "Media", "purple"},
 	{CategoryGaming, "Gaming", "pink"},
 	{CategorySecurity, "Security", "yellow"},
-	{CategoryUtil, "Utilities", "lightblue"},
+	{CategoryOSINT, "OSINT / Labs", "red"},
+	{CategoryUtil, "Utilities", "blue"},
 }
 
 // Categories returns the display order as a copy.

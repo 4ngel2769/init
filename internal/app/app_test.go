@@ -9,6 +9,7 @@ import (
 	"init/internal/catalog"
 	"init/internal/config"
 	"init/internal/detect"
+	"init/internal/installer"
 	"init/internal/ui"
 )
 
@@ -52,6 +53,89 @@ func TestNativeRowsGroupedByCategory(t *testing.T) {
 	ui.MoveSelectable(&m.nativeList, m.nativeRows, 1, len(m.nativeRows))
 	if m.nativeList.Cursor != 3 {
 		t.Fatalf("cursor = %d, want 3", m.nativeList.Cursor)
+	}
+}
+
+func TestDepsWithoutMissingGoesToShell(t *testing.T) {
+	m := testModel(t)
+	m.screen = screenDeps
+	m.Update(depsMsg{})
+	if m.screen != screenShellAsk {
+		t.Fatalf("screen = %v, want shell ask", m.screen)
+	}
+}
+
+func TestShellFlow(t *testing.T) {
+	m := testModel(t)
+	m.cat.Shells = []catalog.Shell{
+		{ID: "zsh", Name: "zsh", Packages: map[string]string{"apt": "zsh"}},
+		{ID: "fish", Name: "fish", Packages: map[string]string{"apt": "fish"}},
+	}
+	m.cat.Prompts = []catalog.Prompt{
+		{ID: "oh-my-zsh", Name: "oh-my-zsh", Shell: "zsh", Script: "https://example/zsh", Themes: []string{"agnoster", "ys"}},
+		{ID: "oh-my-posh", Name: "oh-my-posh", Shell: "any", Script: "https://example/posh", Themes: []string{"atomic"}},
+	}
+
+	m.enterShellAsk()
+	if m.screen != screenShellAsk {
+		t.Fatalf("screen = %v, want shell ask", m.screen)
+	}
+	m.keysConfirm("enter")
+	if m.screen != screenShell {
+		t.Fatalf("screen = %v, want shell list", m.screen)
+	}
+	// The first row is the group header, so the cursor starts on zsh.
+	m.keysShell(" ")
+	if !m.shellSel["zsh"] {
+		t.Fatal("space should select the focused shell")
+	}
+	m.keysShell("c")
+	if m.screen != screenShellPrompt {
+		t.Fatalf("screen = %v, want prompt picker", m.screen)
+	}
+	if len(m.promptOptions) != 2 {
+		t.Fatalf("prompt options = %d, want 2", len(m.promptOptions))
+	}
+	m.keysShellPrompt("enter")
+	if m.screen != screenShellTheme {
+		t.Fatalf("screen = %v, want theme list", m.screen)
+	}
+	m.keysShellTheme("enter")
+	if m.screen != screenNative {
+		t.Fatalf("screen = %v, want native list", m.screen)
+	}
+	if m.chosenTheme() != "agnoster" {
+		t.Fatalf("theme = %q, want agnoster", m.chosenTheme())
+	}
+}
+
+func TestShellTasksFollowSelection(t *testing.T) {
+	m := testModel(t)
+	m.cat.Shells = []catalog.Shell{
+		{ID: "zsh", Name: "zsh", Packages: map[string]string{"apt": "zsh"}},
+	}
+	m.cat.Prompts = []catalog.Prompt{
+		{ID: "oh-my-zsh", Name: "oh-my-zsh", Shell: "zsh", Script: "https://example/zsh", Themes: []string{"agnoster"}},
+	}
+	m.shells = m.cat.Shells
+	m.shellOn = true
+	m.shellSel["zsh"] = true
+	m.promptOptions = m.cat.Prompts
+	m.promptID = "oh-my-zsh"
+	m.themeOptions = []string{"agnoster"}
+	m.themeCursor = 0
+	m.engine = installer.New(m.info.PM, "debian")
+
+	m.buildTasks()
+	var titles []string
+	for _, task := range m.tasks {
+		titles = append(titles, task.title)
+	}
+	joined := strings.Join(titles, "\n")
+	for _, want := range []string{"Installing shells [zsh]", "Installing oh-my-zsh", "Applying oh-my-zsh theme agnoster", "Setting zsh as the default shell"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("tasks missing %q:\n%s", want, joined)
+		}
 	}
 }
 

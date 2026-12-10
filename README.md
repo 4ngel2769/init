@@ -4,7 +4,7 @@
 
 **Set up a fresh Linux machine without the busywork.**
 
-Detects your distribution and package manager, offers a short list of first-party packages and third-party tools, and installs the selection with a live task list. A framed TUI for terminals and a minimal inline CLI for scripts.
+Detects your distribution and package manager, offers a short list of first-party packages and third-party tools, optionally sets up your shell and prompt, and installs the selection with a live task list. A framed TUI for terminals and a minimal inline CLI for scripts.
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=for-the-badge&logo=go)](https://go.dev/)
 [![Linux](https://img.shields.io/badge/Linux-x86__64%20%7C%20arm64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://kernel.org/)
@@ -52,11 +52,11 @@ A fresh Linux install is a good moment to set up the machine, not to hunt throug
   <tr>
     <td width="50%" valign="top">
       <strong>Useful catalogs</strong><br />
-      Native packages mapped per package manager, plus third-party apps installed from their upstream release or installer. Every app is grouped by category and coloured to match; press <code>?</code> for the legend. Names share a fixed 12-cell column, scrolling with soft fades when they overflow.
+      Native packages mapped per package manager, plus third-party apps installed from their upstream release, installer or distro package. Categories cover development, AI, editors, media, gaming, security, OSINT and more; press <code>?</code> for the legend. Names share a fixed 12-cell column, scrolling with soft fades when they overflow.
     </td>
     <td width="50%" valign="top">
       <strong>Live install view</strong><br />
-      Dependencies, repositories, package refreshes and app installs run in order, with a spinner, per-task status, and retry or skip when something fails. The completion screen summarises what was installed and lets you add more before quitting.
+      Dependencies, shell setup, repositories, package refreshes and app installs run in order, with a spinner, per-task status, and retry or skip when something fails. The optional shell step installs fish, zsh, bash or PowerShell, adds a prompt framework and theme, and sets the default. The completion screen summarises what was installed and lets you add more before quitting.
     </td>
   </tr>
 </table>

@@ -89,6 +89,14 @@ func (m *Model) screenBody(width int) string {
 		return m.bodyDeps(width)
 	case screenDepsConfirm:
 		return m.bodyDepsConfirm(width)
+	case screenShellAsk:
+		return m.bodyShellAsk(width)
+	case screenShell:
+		return m.bodyShell(width)
+	case screenShellPrompt:
+		return m.bodyShellPrompt(width)
+	case screenShellTheme:
+		return m.bodyShellTheme(width)
 	case screenNative:
 		return m.bodyNative(width)
 	case screenThird:
@@ -281,6 +289,103 @@ func (m *Model) bodyDepsConfirm(width int) string {
 	return m.panel(width, "Missing tools", lines...)
 }
 
+func (m *Model) bodyShellAsk(width int) string {
+	return m.panel(width, "Customize your shell?",
+		m.note("Install a shell, add a prompt theme, and make it the default."),
+		"",
+		m.choiceRow(),
+	)
+}
+
+func (m *Model) bodyShell(width int) string {
+	visible := m.visible(len(m.shellRows))
+	list := ui.RenderList(m.pal, ui.ListOptions{
+		Prefix:    "shell",
+		Items:     m.shellRows,
+		State:     m.shellList,
+		Selected:  m.shellSel,
+		Visible:   visible,
+		Width:     width,
+		NameWidth: ui.AppNameWidth,
+		Frame:     m.frame,
+		Fade:      m.cfg.List.Fade,
+		Focused:   true,
+		Zones:     true,
+	})
+	chosen := len(m.selectedShells())
+	note := "Pick one or more shells; one becomes the default."
+	if chosen > 0 {
+		if def, ok := m.defaultShell(); ok {
+			note = fmt.Sprintf("%d selected; %s becomes the default.", chosen, def.Name)
+		}
+	}
+	return strings.Join([]string{
+		m.title(width, "Terminal shell"),
+		m.centeredNote(width, note),
+		"",
+		list,
+		"",
+		ui.Center(m.note(fmt.Sprintf("%s   %d selected", ui.SelectableCount(m.shellList, m.shellRows, visible), chosen)), width),
+	}, "\n")
+}
+
+func (m *Model) bodyShellPrompt(width int) string {
+	items := make([]string, len(m.promptOptions))
+	for i, p := range m.promptOptions {
+		items[i] = p.Name
+	}
+	open, close := m.cfg.Picker.Open, m.cfg.Picker.Close
+	if !m.cfg.Picker.UseBrackets() {
+		open, close = "", ""
+	}
+	picker := ui.RenderPicker(m.pal, ui.PickerOptions{
+		Prefix:    "shellprompt",
+		Items:     items,
+		Cursor:    m.promptCursor,
+		Open:      open,
+		Close:     close,
+		Separator: m.cfg.Picker.Separator,
+		Width:     width,
+		Focused:   true,
+		Zones:     true,
+	})
+	desc := ""
+	if m.promptCursor < len(m.promptOptions) {
+		desc = m.promptOptions[m.promptCursor].Desc
+	}
+	return m.panel(width, "Prompt framework",
+		picker,
+		m.note(desc),
+		"",
+		m.note("The framework is installed on top of your first shell."),
+	)
+}
+
+func (m *Model) bodyShellTheme(width int) string {
+	visible := m.visible(len(m.themeOptions))
+	items := make([]ui.ListItem, len(m.themeOptions))
+	for i, name := range m.themeOptions {
+		items[i] = ui.ListItem{ID: name, Name: name, NameColor: m.pal.Color("purple")}
+	}
+	list := ui.RenderList(m.pal, ui.ListOptions{
+		Prefix:  "shelltheme",
+		Items:   items,
+		State:   m.themeList,
+		Visible: visible,
+		Width:   width,
+		Fade:    m.cfg.List.Fade,
+		Focused: true,
+		Single:  true,
+		Zones:   true,
+	})
+	return strings.Join([]string{
+		m.title(width, "Prompt theme"),
+		m.centeredNote(width, "Pick a preset; it is written to your shell configuration."),
+		"",
+		list,
+	}, "\n")
+}
+
 func (m *Model) bodyNative(width int) string {
 	if m.showLegend {
 		return m.bodyLegend(width, "First-party software")
@@ -419,7 +524,7 @@ func (m *Model) actionRow() string {
 	for i, b := range buttons {
 		focused := false
 		switch m.screen {
-		case screenNative, screenThird, screenReview:
+		case screenShell, screenShellPrompt, screenShellTheme, screenNative, screenThird, screenReview:
 			focused = m.focus == i+1
 		}
 		parts = append(parts, ui.RenderButton(m.pal, ui.Button{
@@ -448,11 +553,19 @@ func (m *Model) hints() []ui.Hint {
 	switch m.screen {
 	case screenPlatform:
 		return []ui.Hint{{Key: "←→", Label: "choose"}}
-	case screenConfirm, screenDepsConfirm:
+	case screenConfirm, screenDepsConfirm, screenShellAsk:
 		// The yes/no choices are drawn in the body; only the arrow hint is new.
 		return []ui.Hint{{Key: "←→", Label: "highlight"}}
-	case screenDistro, screenPM:
+	case screenDistro, screenPM, screenShellTheme:
 		return []ui.Hint{{Key: "↑↓", Label: "move"}, {Key: "Enter", Label: "choose"}}
+	case screenShell:
+		return []ui.Hint{
+			{Key: "↑↓", Label: "move"},
+			{Key: "space", Label: "select"},
+			{Key: "Tab", Label: "focus"},
+		}
+	case screenShellPrompt:
+		return []ui.Hint{{Key: "←→", Label: "choose"}, {Key: "Enter", Label: "continue"}}
 	case screenNative, screenThird:
 		if m.showLegend {
 			return []ui.Hint{{Key: "?", Label: "close legend"}}

@@ -7,9 +7,12 @@ func TestCategoryDisplayOrder(t *testing.T) {
 		CategoryWeb,
 		CategoryComms,
 		CategoryDev,
+		CategoryAI,
+		CategoryEditor,
 		CategoryMedia,
 		CategoryGaming,
 		CategorySecurity,
+		CategoryOSINT,
 		CategoryUtil,
 	}
 	got := Categories()

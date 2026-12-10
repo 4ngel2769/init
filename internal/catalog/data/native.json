@@ -55,6 +55,13 @@
       "packages": { "dnf": "btop", "apt": "btop", "pacman": "btop", "zypper": "btop", "apk": "btop" }
     },
     {
+      "id": "ncdu",
+      "name": "ncdu",
+      "desc": "disk usage browser",
+      "category": "util",
+      "packages": { "dnf": "ncdu", "apt": "ncdu", "pacman": "ncdu", "zypper": "ncdu", "apk": "ncdu", "xbps": "ncdu" }
+    },
+    {
       "id": "fastfetch",
       "name": "fastfetch",
       "desc": "system information",

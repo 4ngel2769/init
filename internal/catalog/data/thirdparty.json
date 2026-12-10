@@ -15,6 +15,50 @@
       }
     },
     {
+      "id": "zellij",
+      "name": "zellij",
+      "desc": "terminal workspace and multiplexer",
+      "category": "dev",
+      "url": "https://zellij.dev",
+      "install": {
+        "type": "release",
+        "repo": "zellij-org/zellij",
+        "asset_amd64": "zellij-x86_64-unknown-linux-musl.tar.gz",
+        "asset_arm64": "zellij-aarch64-unknown-linux-musl.tar.gz",
+        "binary": "zellij",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "yt-dlp",
+      "name": "yt-dlp",
+      "desc": "video downloader",
+      "category": "media",
+      "url": "https://github.com/yt-dlp/yt-dlp",
+      "install": {
+        "type": "binary",
+        "url_amd64": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux",
+        "url_arm64": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_aarch64",
+        "binary": "yt-dlp",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "fzf",
+      "name": "fzf",
+      "desc": "fuzzy finder",
+      "category": "dev",
+      "url": "https://github.com/junegunn/fzf",
+      "install": {
+        "type": "release",
+        "repo": "junegunn/fzf",
+        "asset_amd64": "linux_amd64.tar.gz",
+        "asset_arm64": "linux_arm64.tar.gz",
+        "binary": "fzf",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
       "id": "lazygit",
       "name": "lazygit",
       "desc": "terminal git ui",
@@ -26,6 +70,36 @@
         "asset_amd64": "Linux_x86_64.tar.gz",
         "asset_arm64": "Linux_arm64.tar.gz",
         "binary": "lazygit",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "ripgrep",
+      "name": "ripgrep",
+      "desc": "fast recursive grep",
+      "category": "dev",
+      "url": "https://github.com/BurntSushi/ripgrep",
+      "install": {
+        "type": "release",
+        "repo": "BurntSushi/ripgrep",
+        "asset_amd64": "x86_64-unknown-linux-musl.tar.gz",
+        "asset_arm64": "aarch64-unknown-linux-musl.tar.gz",
+        "binary": "rg",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "bat",
+      "name": "bat",
+      "desc": "cat with syntax highlighting",
+      "category": "dev",
+      "url": "https://github.com/sharkdp/bat",
+      "install": {
+        "type": "release",
+        "repo": "sharkdp/bat",
+        "asset_amd64": "x86_64-unknown-linux-musl.tar.gz",
+        "asset_arm64": "aarch64-unknown-linux-musl.tar.gz",
+        "binary": "bat",
         "dest": "~/.local/bin"
       }
     },
@@ -42,6 +116,886 @@
         "asset_arm64": "aarch64-unknown-linux-gnu.zip",
         "binary": "yazi",
         "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "fd",
+      "name": "fd",
+      "desc": "simple fast find",
+      "category": "dev",
+      "url": "https://github.com/sharkdp/fd",
+      "install": {
+        "type": "release",
+        "repo": "sharkdp/fd",
+        "asset_amd64": "x86_64-unknown-linux-musl.tar.gz",
+        "asset_arm64": "aarch64-unknown-linux-musl.tar.gz",
+        "binary": "fd",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "cheat-sh",
+      "name": "cheat.sh",
+      "desc": "community cheat sheets",
+      "category": "dev",
+      "url": "https://github.com/chubin/cheat.sh",
+      "install": {
+        "type": "binary",
+        "url": "https://cht.sh/:cht.sh",
+        "binary": "cht.sh",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "zoxide",
+      "name": "zoxide",
+      "desc": "smarter cd",
+      "category": "util",
+      "url": "https://github.com/ajeetdsouza/zoxide",
+      "install": {
+        "type": "script",
+        "url": "https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh",
+        "binary": "zoxide"
+      }
+    },
+    {
+      "id": "dive",
+      "name": "dive",
+      "desc": "container image explorer",
+      "category": "dev",
+      "url": "https://github.com/wagoodman/dive",
+      "install": {
+        "type": "release",
+        "repo": "wagoodman/dive",
+        "asset_amd64": "linux_amd64.tar.gz",
+        "asset_arm64": "linux_arm64.tar.gz",
+        "binary": "dive",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "duf",
+      "name": "duf",
+      "desc": "disk usage overview",
+      "category": "util",
+      "url": "https://github.com/muesli/duf",
+      "install": {
+        "type": "release",
+        "repo": "muesli/duf",
+        "asset_amd64": "linux_x86_64.tar.gz",
+        "asset_arm64": "linux_arm64.tar.gz",
+        "binary": "duf",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "ram",
+      "name": "ram",
+      "desc": "memory usage viewer",
+      "category": "util",
+      "url": "https://github.com/cesarferreira/ram",
+      "install": {
+        "type": "release",
+        "repo": "cesarferreira/ram",
+        "asset_amd64": "ram-linux-x64.tar.gz",
+        "asset_arm64": "ram-linux-arm64.tar.gz",
+        "binary": "ram",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "tuistore",
+      "name": "tuistore",
+      "desc": "tui app store",
+      "category": "util",
+      "url": "https://github.com/Gheat1/tuistore",
+      "install": {
+        "type": "command",
+        "commands": ["python3 -m pip install --user tuistore"]
+      }
+    },
+    {
+      "id": "tfm-tui",
+      "name": "tfm-tui",
+      "desc": "terminal file manager",
+      "category": "util",
+      "url": "https://github.com/clarkarch/tfm-tui",
+      "install": {
+        "type": "script",
+        "url": "https://raw.githubusercontent.com/clarkarch/tfm-tui/main/install.sh"
+      }
+    },
+    {
+      "id": "usbtree",
+      "name": "usbtree",
+      "desc": "usb device tree",
+      "category": "util",
+      "url": "https://github.com/gnomeria/usbtree",
+      "install": {
+        "type": "release",
+        "repo": "gnomeria/usbtree",
+        "asset_amd64": "linux-amd64.tar.gz",
+        "asset_arm64": "linux-arm64.tar.gz",
+        "binary": "usbtree",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "tuigram",
+      "name": "tuigram",
+      "desc": "telegram client",
+      "category": "comms",
+      "url": "https://github.com/leonid-shutov/tuigram",
+      "install": {
+        "type": "script",
+        "url": "https://raw.githubusercontent.com/leonid-shutov/tuigram/master/install.sh"
+      }
+    },
+    {
+      "id": "myx",
+      "name": "Myx",
+      "desc": "terminal music player",
+      "category": "media",
+      "url": "https://github.com/HaseebKhalid1507/Myx",
+      "install": {
+        "type": "release",
+        "repo": "HaseebKhalid1507/Myx",
+        "asset": "x86_64-unknown-linux-gnu.tar.gz",
+        "binary": "myx",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "tuimessenger",
+      "name": "tuimessenger",
+      "desc": "terminal messenger",
+      "category": "comms",
+      "url": "https://github.com/whyyor/tuimessenger",
+      "install": {
+        "type": "release",
+        "repo": "whyyor/tuimessenger",
+        "asset_amd64": "linux_amd64.tar.gz",
+        "asset_arm64": "linux_arm64.tar.gz",
+        "binary": "tuimessenger",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "tetro-tui",
+      "name": "tetro-tui",
+      "desc": "terminal tetris",
+      "category": "gaming",
+      "url": "https://github.com/Strophox/tetro-tui",
+      "install": {
+        "type": "release",
+        "repo": "Strophox/tetro-tui",
+        "asset_amd64": "x86_64-unknown-linux-gnu.tar.gz",
+        "asset_arm64": "aarch64-unknown-linux-gnu.tar.gz",
+        "binary": "tetro-tui",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "mochi-nvim",
+      "name": "mochi.nvim",
+      "desc": "neovim ui framework",
+      "category": "ai",
+      "url": "https://github.com/kawre/mochi.nvim",
+      "install": {
+        "type": "command",
+        "commands": ["mkdir -p ~/.local/share/nvim/site/pack/plugins/start && git clone --depth 1 https://github.com/kawre/mochi.nvim ~/.local/share/nvim/site/pack/plugins/start/mochi.nvim"]
+      }
+    },
+    {
+      "id": "torrent-tui",
+      "name": "torrent-tui",
+      "desc": "transmission client",
+      "category": "util",
+      "url": "https://github.com/ryadios/torrent-tui",
+      "install": {
+        "type": "command",
+        "commands": ["npm install -g torrent-tui"]
+      }
+    },
+    {
+      "id": "toofan",
+      "name": "toofan",
+      "desc": "terminal weather",
+      "category": "util",
+      "url": "https://github.com/vyrx-dev/toofan",
+      "install": {
+        "type": "release",
+        "repo": "vyrx-dev/toofan",
+        "asset_amd64": "linux_amd64.tar.gz",
+        "asset_arm64": "linux_arm64.tar.gz",
+        "binary": "toofan",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "npkill",
+      "name": "npkill",
+      "desc": "node_modules cleaner",
+      "category": "util",
+      "url": "https://github.com/voidcosmos/npkill",
+      "install": {
+        "type": "command",
+        "commands": ["npm install -g npkill"]
+      }
+    },
+    {
+      "id": "tork",
+      "name": "tork",
+      "desc": "terminal torrent client",
+      "category": "util",
+      "url": "https://github.com/melqtx/tork",
+      "install": {
+        "type": "command",
+        "commands": ["go install github.com/melqtx/tork/cmd/tork@latest"]
+      }
+    },
+    {
+      "id": "ytm-player",
+      "name": "ytm-player",
+      "desc": "youtube music player",
+      "category": "media",
+      "url": "https://github.com/peternaame-boop/ytm-player",
+      "install": {
+        "type": "command",
+        "commands": ["python3 -m pip install --user ytm-player"]
+      }
+    },
+    {
+      "id": "weathr",
+      "name": "weathr",
+      "desc": "terminal weather",
+      "category": "util",
+      "url": "https://github.com/veirt/weathr",
+      "install": {
+        "type": "release",
+        "repo": "veirt/weathr",
+        "asset_amd64": "weathr-linux-amd64",
+        "asset_arm64": "weathr-linux-arm64",
+        "binary": "weathr",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "rip",
+      "name": "rip",
+      "desc": "safe rm replacement",
+      "category": "util",
+      "url": "https://github.com/cesarferreira/rip",
+      "install": {
+        "type": "release",
+        "repo": "cesarferreira/rip",
+        "asset_amd64": "x86_64-unknown-linux-gnu.tar.gz",
+        "asset_arm64": "aarch64-unknown-linux-gnu.tar.gz",
+        "binary": "rip",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "terrahour",
+      "name": "terrahour",
+      "desc": "terraform hours tracker",
+      "category": "dev",
+      "url": "https://github.com/ACoci86/terrahour",
+      "install": {
+        "type": "release",
+        "repo": "ACoci86/terrahour",
+        "asset_amd64": "terrahour-linux-x86_64",
+        "asset_arm64": "terrahour-linux-arm64",
+        "binary": "terrahour",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "christ-cli",
+      "name": "christ-cli",
+      "desc": "terminal bible reader",
+      "category": "util",
+      "url": "https://github.com/whoisyurii/christ-cli",
+      "install": {
+        "type": "release",
+        "repo": "whoisyurii/christ-cli",
+        "asset_amd64": "x86_64-unknown-linux-gnu.tar.gz",
+        "asset_arm64": "aarch64-unknown-linux-gnu.tar.gz",
+        "binary": "christ",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "ghgrab",
+      "name": "ghgrab",
+      "desc": "github release downloader",
+      "category": "dev",
+      "url": "https://github.com/abhixdd/ghgrab",
+      "install": {
+        "type": "release",
+        "repo": "abhixdd/ghgrab",
+        "asset_amd64": "ghgrab-linux",
+        "asset_arm64": "ghgrab-linux-arm64",
+        "binary": "ghgrab",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "netwatch",
+      "name": "netwatch",
+      "desc": "network monitor",
+      "category": "util",
+      "url": "https://github.com/matthart1983/netwatch",
+      "install": {
+        "type": "release",
+        "repo": "matthart1983/netwatch",
+        "asset_amd64": "netwatch-linux-x86_64.tar.gz",
+        "asset_arm64": "netwatch-linux-aarch64.tar.gz",
+        "binary": "netwatch",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "xytz",
+      "name": "xytz",
+      "desc": "terminal timezone tool",
+      "category": "util",
+      "url": "https://github.com/xdagiz/xytz",
+      "install": {
+        "type": "release",
+        "repo": "xdagiz/xytz",
+        "asset_amd64": "linux-amd64.tar.gz",
+        "asset_arm64": "linux-arm64.tar.gz",
+        "binary": "xytz",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "chess-tui",
+      "name": "chess-tui",
+      "desc": "terminal chess",
+      "category": "gaming",
+      "url": "https://github.com/thomas-mauran/chess-tui",
+      "install": {
+        "type": "release",
+        "repo": "thomas-mauran/chess-tui",
+        "asset_amd64": "x86_64-unknown-linux-gnu.tar.gz",
+        "asset_arm64": "aarch64-unknown-linux-gnu.tar.gz",
+        "binary": "chess-tui",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "diskwatch",
+      "name": "diskwatch",
+      "desc": "disk activity monitor",
+      "category": "util",
+      "url": "https://github.com/matthart1983/diskwatch",
+      "install": {
+        "type": "release",
+        "repo": "matthart1983/diskwatch",
+        "asset_amd64": "diskwatch-linux-x86_64.tar.gz",
+        "asset_arm64": "diskwatch-linux-aarch64.tar.gz",
+        "binary": "diskwatch",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "glazepkg",
+      "name": "glazepkg",
+      "desc": "package manager viewer",
+      "category": "util",
+      "url": "https://github.com/neur0map/glazepkg",
+      "install": {
+        "type": "release",
+        "repo": "neur0map/glazepkg",
+        "asset_amd64": "gpk-linux-amd64",
+        "asset_arm64": "gpk-linux-arm64",
+        "binary": "gpk",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "spotify-tui",
+      "name": "spotify-tui",
+      "desc": "spotify in the terminal",
+      "category": "media",
+      "url": "https://github.com/fusor-rs/spotify-tui",
+      "install": {
+        "type": "script",
+        "url": "https://github.com/fusor-rs/spotify-tui/releases/latest/download/install.sh",
+        "binary": "spotify-tui"
+      }
+    },
+    {
+      "id": "px7-radio",
+      "name": "px7-radio",
+      "desc": "terminal radio",
+      "category": "media",
+      "url": "https://github.com/px7nn/px7-radio",
+      "install": {
+        "type": "command",
+        "commands": ["python3 -m pip install --user px7-radio"]
+      }
+    },
+    {
+      "id": "mddog",
+      "name": "mddog",
+      "desc": "markdown viewer",
+      "category": "dev",
+      "url": "https://github.com/qu8n/mddog",
+      "install": {
+        "type": "release",
+        "repo": "qu8n/mddog",
+        "asset_amd64": "mdd-linux-x86_64.tar.gz",
+        "asset_arm64": "mdd-linux-arm64.tar.gz",
+        "binary": "mdd",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "sqv",
+      "name": "sqv",
+      "desc": "sqlite database viewer",
+      "category": "dev",
+      "url": "https://github.com/mendrik-private/sqv",
+      "install": {
+        "type": "git",
+        "repo": "mendrik-private/sqv",
+        "binary": "sqview",
+        "build": ["cargo build --release"],
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "nvm",
+      "name": "nvm",
+      "desc": "node version manager",
+      "category": "dev",
+      "url": "https://github.com/nvm-sh/nvm",
+      "install": {
+        "type": "script",
+        "url": "https://raw.githubusercontent.com/nvm-sh/nvm/master/install.sh"
+      }
+    },
+    {
+      "id": "bun",
+      "name": "bun",
+      "desc": "javascript runtime",
+      "category": "dev",
+      "url": "https://bun.sh",
+      "install": {
+        "type": "script",
+        "url": "https://bun.sh/install"
+      }
+    },
+    {
+      "id": "opencode-cli",
+      "name": "opencode",
+      "desc": "terminal ai coding agent",
+      "category": "ai",
+      "url": "https://opencode.ai",
+      "install": {
+        "type": "script",
+        "url": "https://opencode.ai/v2/install",
+        "binary": "opencode"
+      }
+    },
+    {
+      "id": "opencode-desktop",
+      "name": "opencode desktop",
+      "desc": "ai coding app",
+      "category": "ai",
+      "url": "https://opencode.ai",
+      "install": {
+        "type": "package",
+        "url_amd64": "https://opencode.ai/update/api/latest/desktop/opencode/opencode-desktop-linux-x86_64.AppImage",
+        "url_arm64": "https://opencode.ai/update/api/latest/desktop/opencode/opencode-desktop-linux-arm64.AppImage",
+        "format": "appimage",
+        "binary": "opencode-desktop",
+        "dest": "~/.local/bin"
+      },
+      "by_pm": {
+        "apt": {
+          "type": "package",
+          "url_amd64": "https://opencode.ai/update/api/latest/desktop/opencode/opencode-desktop-linux-amd64.deb",
+          "url_arm64": "https://opencode.ai/update/api/latest/desktop/opencode/opencode-desktop-linux-arm64.deb",
+          "format": "deb"
+        },
+        "dnf": {
+          "type": "package",
+          "url_amd64": "https://opencode.ai/update/api/latest/desktop/opencode/opencode-desktop-linux-x86_64.rpm",
+          "url_arm64": "https://opencode.ai/update/api/latest/desktop/opencode/opencode-desktop-linux-aarch64.rpm",
+          "format": "rpm"
+        },
+        "zypper": {
+          "type": "package",
+          "url_amd64": "https://opencode.ai/update/api/latest/desktop/opencode/opencode-desktop-linux-x86_64.rpm",
+          "url_arm64": "https://opencode.ai/update/api/latest/desktop/opencode/opencode-desktop-linux-aarch64.rpm",
+          "format": "rpm"
+        }
+      }
+    },
+    {
+      "id": "antigravity-cli",
+      "name": "antigravity",
+      "desc": "terminal ai agent",
+      "category": "ai",
+      "url": "https://antigravity.google",
+      "install": {
+        "type": "script",
+        "url": "https://antigravity.google/cli/install.sh",
+        "binary": "antigravity"
+      }
+    },
+    {
+      "id": "antigravity-desktop",
+      "name": "antigravity desktop",
+      "desc": "ai coding app",
+      "category": "ai",
+      "url": "https://antigravity.google",
+      "install": {
+        "type": "package",
+        "url_amd64": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.39.0-6460267027103744/linux-x64/Antigravity.tar.gz",
+        "url_arm64": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.39.0-6460267027103744/linux-arm/Antigravity.tar.gz",
+        "binary": "antigravity",
+        "dest": "~/.local/bin"
+      }
+    },
+    {
+      "id": "claude-code",
+      "name": "claude code",
+      "desc": "terminal ai coding agent",
+      "category": "ai",
+      "url": "https://claude.ai",
+      "install": {
+        "type": "script",
+        "url": "https://claude.ai/install.sh",
+        "binary": "claude"
+      }
+    },
+    {
+      "id": "t3-cli",
+      "name": "t3 code",
+      "desc": "terminal ai coding agent",
+      "category": "ai",
+      "url": "https://t3.codes",
+      "install": {
+        "type": "script",
+        "url": "https://t3.codes/install.sh",
+        "binary": "t3"
+      }
+    },
+    {
+      "id": "t3-desktop",
+      "name": "t3 desktop",
+      "desc": "ai coding app",
+      "category": "ai",
+      "url": "https://t3.codes",
+      "install": {
+        "type": "package",
+        "url_amd64": "https://github.com/pingdotgg/t3code/releases/download/v0.1.15/T3-Code-x86_64.AppImage",
+        "url_arm64": "https://github.com/pingdotgg/t3code/releases/download/v0.1.15/T3-Code-arm64.AppImage",
+        "format": "appimage",
+        "binary": "t3-code",
+        "dest": "~/.local/bin"
+      },
+      "by_pm": {
+        "apt": {
+          "type": "package",
+          "url_amd64": "https://github.com/pingdotgg/t3code/releases/download/v0.1.15/T3-Code-0.1.15-amd64.deb",
+          "url_arm64": "https://github.com/pingdotgg/t3code/releases/download/v0.1.15/T3-Code-0.1.15-arm64.deb",
+          "format": "deb"
+        }
+      }
+    },
+    {
+      "id": "cline-cli",
+      "name": "cline",
+      "desc": "terminal ai coding agent",
+      "category": "ai",
+      "url": "https://cline.bot",
+      "install": {
+        "type": "command",
+        "commands": ["npm i -g cline"]
+      }
+    },
+    {
+      "id": "cline-desktop",
+      "name": "cline desktop",
+      "desc": "ai coding app",
+      "category": "ai",
+      "url": "https://cline.bot",
+      "by_pm": {
+        "apt": {
+          "type": "package",
+          "url_amd64": "https://github.com/cline/cline/releases/download/desktop-v0.0.51/Cline_0.0.51_amd64.deb",
+          "url_arm64": "https://github.com/cline/cline/releases/download/desktop-v0.0.51/Cline_0.0.51_arm64.deb",
+          "format": "deb"
+        },
+        "dnf": {
+          "type": "package",
+          "url_amd64": "https://github.com/cline/cline/releases/download/desktop-v0.0.51/Cline_0.0.51_x86_64.rpm",
+          "url_arm64": "https://github.com/cline/cline/releases/download/desktop-v0.0.51/Cline_0.0.51_aarch64.rpm",
+          "format": "rpm"
+        },
+        "zypper": {
+          "type": "package",
+          "url_amd64": "https://github.com/cline/cline/releases/download/desktop-v0.0.51/Cline_0.0.51_x86_64.rpm",
+          "url_arm64": "https://github.com/cline/cline/releases/download/desktop-v0.0.51/Cline_0.0.51_aarch64.rpm",
+          "format": "rpm"
+        }
+      }
+    },
+    {
+      "id": "minimax",
+      "name": "minimax",
+      "desc": "terminal ai agent",
+      "category": "ai",
+      "url": "https://www.minimax.io",
+      "install": {
+        "type": "script",
+        "url": "https://filecdn.minimax.chat/public/install.sh",
+        "binary": "minimax"
+      }
+    },
+    {
+      "id": "deepai-code",
+      "name": "deepai code",
+      "desc": "terminal ai coding agent",
+      "category": "ai",
+      "url": "https://deepai.org",
+      "install": {
+        "type": "package",
+        "url_amd64": "https://deepai.org/download/deepai-code/linux-x64",
+        "url_arm64": "https://deepai.org/download/deepai-code/linux-arm64",
+        "format": "binary",
+        "binary": "deepai",
+        "dest": "~/.local/bin"
+      },
+      "by_pm": {
+        "apt": {
+          "type": "package",
+          "url_amd64": "https://deepai.org/download/deepai-code/linux-x64-deb",
+          "url_arm64": "https://deepai.org/download/deepai-code/linux-arm64-deb",
+          "format": "deb"
+        }
+      }
+    },
+    {
+      "id": "deepseek-harness",
+      "name": "deepseek harness",
+      "desc": "agent harness (source build)",
+      "category": "ai",
+      "url": "https://github.com/deepseek-ai/deepseek-harness",
+      "install": {
+        "type": "command",
+        "commands": [
+          "mkdir -p ~/.local/share && git clone --depth 1 https://github.com/deepseek-ai/deepseek-harness ~/.local/share/deepseek-harness && cd ~/.local/share/deepseek-harness && pnpm install && pnpm run build"
+        ]
+      }
+    },
+    {
+      "id": "codex-cli",
+      "name": "codex",
+      "desc": "openai coding agent",
+      "category": "ai",
+      "url": "https://github.com/openai/codex",
+      "install": {
+        "type": "command",
+        "commands": ["npm install -g @openai/codex"]
+      }
+    },
+    {
+      "id": "kilo-cli",
+      "name": "kilo code",
+      "desc": "terminal ai coding agent",
+      "category": "ai",
+      "url": "https://kilo.ai",
+      "install": {
+        "type": "script",
+        "url": "https://kilo.ai/cli/install",
+        "binary": "kilo"
+      }
+    },
+    {
+      "id": "kilo-desktop",
+      "name": "kilo desktop",
+      "desc": "ai coding app",
+      "category": "ai",
+      "url": "https://kilo.ai",
+      "by_pm": {
+        "apt": {
+          "type": "package",
+          "url_amd64": "https://autoupdate.desktop.anaconda.com/kilo-desktop/latest/latest/linux/x64/kilo-desktop.deb",
+          "url_arm64": "https://autoupdate.desktop.anaconda.com/kilo-desktop/latest/latest/linux/arm64/kilo-desktop.deb",
+          "format": "deb"
+        },
+        "dnf": {
+          "type": "package",
+          "url_amd64": "https://autoupdate.desktop.anaconda.com/kilo-desktop/latest/latest/linux/x64/kilo-desktop.rpm",
+          "url_arm64": "https://autoupdate.desktop.anaconda.com/kilo-desktop/latest/latest/linux/arm64/kilo-desktop.rpm",
+          "format": "rpm"
+        },
+        "zypper": {
+          "type": "package",
+          "url_amd64": "https://autoupdate.desktop.anaconda.com/kilo-desktop/latest/latest/linux/x64/kilo-desktop.rpm",
+          "url_arm64": "https://autoupdate.desktop.anaconda.com/kilo-desktop/latest/latest/linux/arm64/kilo-desktop.rpm",
+          "format": "rpm"
+        }
+      }
+    },
+    {
+      "id": "gh-copilot",
+      "name": "gh copilot",
+      "desc": "github copilot in the terminal",
+      "category": "ai",
+      "url": "https://github.com/features/copilot",
+      "install": {
+        "type": "script",
+        "url": "https://gh.io/copilot-install"
+      }
+    },
+    {
+      "id": "xai-cli",
+      "name": "xai cli",
+      "desc": "terminal ai agent",
+      "category": "ai",
+      "url": "https://x.ai",
+      "install": {
+        "type": "script",
+        "url": "https://x.ai/cli/unified/install.sh"
+      }
+    },
+    {
+      "id": "vscode",
+      "name": "vscode",
+      "desc": "code editor",
+      "category": "editor",
+      "url": "https://code.visualstudio.com",
+      "by_pm": {
+        "apt": {
+          "type": "package",
+          "url_amd64": "https://code.visualstudio.com/thank-you?dv=linux64_deb&build=stable",
+          "url_arm64": "https://code.visualstudio.com/thank-you?dv=linuxarm64_deb&build=stable",
+          "format": "deb"
+        },
+        "dnf": {
+          "type": "package",
+          "url_amd64": "https://code.visualstudio.com/thank-you?dv=linux64_rpm&build=stable",
+          "url_arm64": "https://code.visualstudio.com/thank-you?dv=linuxarm64_rpm&build=stable",
+          "format": "rpm"
+        },
+        "zypper": {
+          "type": "package",
+          "url_amd64": "https://code.visualstudio.com/thank-you?dv=linux64_rpm&build=stable",
+          "url_arm64": "https://code.visualstudio.com/thank-you?dv=linuxarm64_rpm&build=stable",
+          "format": "rpm"
+        },
+        "pacman": {
+          "type": "aur",
+          "package": "visual-studio-code-bin"
+        }
+      }
+    },
+    {
+      "id": "vscode-insiders",
+      "name": "vscode insiders",
+      "desc": "code editor (nightly)",
+      "category": "editor",
+      "url": "https://code.visualstudio.com/insiders",
+      "by_pm": {
+        "apt": {
+          "type": "package",
+          "url_amd64": "https://code.visualstudio.com/thank-you?dv=linux64_deb&build=insider",
+          "url_arm64": "https://code.visualstudio.com/thank-you?dv=linuxarm64_deb&build=insider",
+          "format": "deb"
+        },
+        "dnf": {
+          "type": "package",
+          "url_amd64": "https://code.visualstudio.com/thank-you?dv=linux64_rpm&build=insider",
+          "url_arm64": "https://code.visualstudio.com/thank-you?dv=linuxarm64_rpm&build=insider",
+          "format": "rpm"
+        },
+        "zypper": {
+          "type": "package",
+          "url_amd64": "https://code.visualstudio.com/thank-you?dv=linux64_rpm&build=insider",
+          "url_arm64": "https://code.visualstudio.com/thank-you?dv=linuxarm64_rpm&build=insider",
+          "format": "rpm"
+        },
+        "pacman": {
+          "type": "aur",
+          "package": "visual-studio-code-insiders-bin"
+        }
+      }
+    },
+    {
+      "id": "cursor-desktop",
+      "name": "cursor",
+      "desc": "ai code editor",
+      "category": "editor",
+      "url": "https://cursor.com",
+      "install": {
+        "type": "package",
+        "url_amd64": "https://api2.cursor.sh/updates/download/golden/linux-x64/cursor/3.33",
+        "url_arm64": "https://api2.cursor.sh/updates/download/golden/linux-arm64/cursor/3.33",
+        "format": "appimage",
+        "binary": "cursor",
+        "dest": "~/.local/bin"
+      },
+      "by_pm": {
+        "apt": {
+          "type": "package",
+          "url_amd64": "https://api2.cursor.sh/updates/download/golden/linux-x64-deb/cursor/3.33",
+          "url_arm64": "https://api2.cursor.sh/updates/download/golden/linux-arm64-deb/cursor/3.33",
+          "format": "deb"
+        },
+        "dnf": {
+          "type": "package",
+          "url_amd64": "https://api2.cursor.sh/updates/download/golden/linux-x64-rpm/cursor/3.33",
+          "url_arm64": "https://api2.cursor.sh/updates/download/golden/linux-arm64-rpm/cursor/3.33",
+          "format": "rpm"
+        },
+        "zypper": {
+          "type": "package",
+          "url_amd64": "https://api2.cursor.sh/updates/download/golden/linux-x64-rpm/cursor/3.33",
+          "url_arm64": "https://api2.cursor.sh/updates/download/golden/linux-arm64-rpm/cursor/3.33",
+          "format": "rpm"
+        }
+      }
+    },
+    {
+      "id": "zed",
+      "name": "zed",
+      "desc": "collaborative code editor",
+      "category": "editor",
+      "url": "https://zed.dev",
+      "install": {
+        "type": "script",
+        "url": "https://zed.dev/install.sh",
+        "binary": "zed"
+      }
+    },
+    {
+      "id": "sublime-text",
+      "name": "sublime text",
+      "desc": "code editor",
+      "category": "editor",
+      "url": "https://www.sublimetext.com",
+      "install": {
+        "type": "command",
+        "commands": ["mkdir -p ~/.local/share/sublime-text ~/.local/bin && curl -fsSL https://download.sublimetext.com/sublime_text_4.tar.xz | tar -xJ -C ~/.local/share/sublime-text --strip-components=1 && ln -sf ~/.local/share/sublime-text/sublime_text ~/.local/bin/sublime_text"]
+      }
+    },
+    {
+      "id": "user-scanner",
+      "name": "user-scanner",
+      "desc": "username osint scanner",
+      "category": "osint",
+      "url": "https://github.com/kaifcodec/user-scanner",
+      "install": {
+        "type": "command",
+        "commands": ["python3 -m pip install --user user-scanner"]
       }
     },
     {
@@ -83,18 +1037,6 @@
       }
     },
     {
-      "id": "zoxide",
-      "name": "zoxide",
-      "desc": "smarter cd",
-      "category": "util",
-      "url": "https://github.com/ajeetdsouza/zoxide",
-      "install": {
-        "type": "script",
-        "url": "https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh",
-        "binary": "zoxide"
-      }
-    },
-    {
       "id": "btop",
       "name": "btop",
       "desc": "resource monitor (static)",
@@ -103,8 +1045,8 @@
       "install": {
         "type": "release",
         "repo": "aristocratos/btop",
-        "asset_amd64": "btop-x86_64-linux-musl.tbz",
-        "asset_arm64": "btop-aarch64-linux-musl.tbz",
+        "asset_amd64": "btop-x86_64-unknown-linux-musl.tar.gz",
+        "asset_arm64": "btop-aarch64-unknown-linux-musl.tar.gz",
         "binary": "btop",
         "dest": "~/.local/bin"
       }

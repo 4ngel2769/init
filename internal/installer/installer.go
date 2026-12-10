@@ -248,11 +248,15 @@ func (e *Engine) InstallThirdParty(ctx context.Context, app catalog.ThirdParty) 
 	}
 	switch m.Type {
 	case "script":
-		return e.installScript(ctx, app, *m)
+		return e.InstallScript(ctx, app.Name, m.URL, m.Args, m.Binary)
 	case "release":
 		return e.installRelease(ctx, app, *m)
 	case "binary", "appimage":
 		return e.installFile(ctx, app, *m)
+	case "package":
+		return e.installPackage(ctx, app, *m)
+	case "command":
+		return e.installCommands(ctx, app, *m)
 	case "aur":
 		return e.installAUR(ctx, app, *m)
 	case "git":
@@ -261,29 +265,49 @@ func (e *Engine) InstallThirdParty(ctx context.Context, app catalog.ThirdParty) 
 	return fmt.Errorf("%s: unsupported install type %q", app.Name, m.Type)
 }
 
-func (e *Engine) installScript(ctx context.Context, app catalog.ThirdParty, m catalog.Install) error {
+// InstallScript runs an upstream installer script, used by the software lists
+// and by the shell prompt frameworks.
+func (e *Engine) InstallScript(ctx context.Context, name, url string, args []string, binary string) error {
+	if url == "" {
+		return fmt.Errorf("%s: missing installer url", name)
+	}
 	if e.DryRun {
-		e.printf("[dry-run] install %s from %s", app.Name, m.URL)
+		e.printf("[dry-run] install %s from %s", name, url)
 		return nil
 	}
 	dl := "curl -fsSL"
 	if _, err := exec.LookPath("curl"); err != nil {
 		dl = "wget -qO-"
 	}
-	line := fmt.Sprintf("%s '%s' | sh", dl, m.URL)
-	if len(m.Args) > 0 {
-		quoted := make([]string, len(m.Args))
-		for i, a := range m.Args {
-			quoted[i] = "'" + a + "'"
+	// Many upstream installers declare bash and use bash-only syntax. Running
+	// them with dash (the default sh on Debian and Ubuntu) fails.
+	interp := "sh"
+	if _, err := exec.LookPath("bash"); err == nil {
+		interp = "bash"
+	}
+	line := fmt.Sprintf("%s '%s' | %s", dl, url, interp)
+	if len(args) > 0 {
+		quoted := make([]string, len(args))
+		for i, a := range args {
+			quoted[i] = "'" + detect.ExpandPath(a) + "'"
 		}
 		line += " -s -- " + strings.Join(quoted, " ")
 	}
 	if err := e.Shell(ctx, line, false); err != nil {
-		return fmt.Errorf("installing %s: %w", app.Name, err)
+		return fmt.Errorf("installing %s: %w", name, err)
 	}
-	if m.Binary != "" {
-		if _, err := exec.LookPath(m.Binary); err != nil {
-			e.printf("note: %s was not found on PATH after install", m.Binary)
+	if binary != "" {
+		if _, err := exec.LookPath(binary); err != nil {
+			e.printf("note: %s was not found on PATH after install", binary)
+		}
+	}
+	return nil
+}
+
+func (e *Engine) installCommands(ctx context.Context, app catalog.ThirdParty, m catalog.Install) error {
+	for _, line := range m.Commands {
+		if err := e.Shell(ctx, line, false); err != nil {
+			return fmt.Errorf("installing %s: %w", app.Name, err)
 		}
 	}
 	return nil
@@ -335,8 +359,12 @@ func (e *Engine) installRelease(ctx context.Context, app catalog.ThirdParty, m c
 }
 
 func (e *Engine) installFile(ctx context.Context, app catalog.ThirdParty, m catalog.Install) error {
+	url := m.FileURL(runtime.GOARCH)
+	if url == "" {
+		return fmt.Errorf("%s: no download for %s", app.Name, runtime.GOARCH)
+	}
 	if e.DryRun {
-		e.printf("[dry-run] download %s from %s", app.Name, m.URL)
+		e.printf("[dry-run] download %s from %s", app.Name, url)
 		return nil
 	}
 	tmp, err := os.MkdirTemp("", "init-"+app.ID+"-*")
@@ -344,11 +372,100 @@ func (e *Engine) installFile(ctx context.Context, app catalog.ThirdParty, m cata
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	file := filepath.Join(tmp, filepath.Base(m.URL))
-	if err := e.download(ctx, m.URL, file); err != nil {
+	file := filepath.Join(tmp, filepath.Base(url))
+	if err := e.download(ctx, url, file); err != nil {
 		return fmt.Errorf("%s: %w", app.Name, err)
 	}
 	dest, err := e.installBinaryAs(file, m.Dest, m.Binary)
+	if err != nil {
+		return fmt.Errorf("%s: %w", app.Name, err)
+	}
+	e.printf("%s installed to %s", m.Binary, dest)
+	return nil
+}
+
+// installPackage handles distro package files (.deb, .rpm, .apk) and archives
+// that carry an application. It is what the desktop app entries use, since
+// upstream ships them as packages rather than standalone binaries.
+func (e *Engine) installPackage(ctx context.Context, app catalog.ThirdParty, m catalog.Install) error {
+	url := m.FileURL(runtime.GOARCH)
+	if url == "" {
+		return fmt.Errorf("%s: no download for %s", app.Name, runtime.GOARCH)
+	}
+	if e.DryRun {
+		e.printf("[dry-run] install %s from %s", app.Name, url)
+		return nil
+	}
+	tmp, err := os.MkdirTemp("", "init-"+app.ID+"-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	name := filepath.Base(url)
+	file := filepath.Join(tmp, name)
+	if err := e.download(ctx, url, file); err != nil {
+		return fmt.Errorf("%s: %w", app.Name, err)
+	}
+	format := strings.ToLower(m.Format)
+	lower := strings.ToLower(name)
+	if format == "" {
+		switch {
+		case strings.HasSuffix(lower, ".deb"):
+			format = "deb"
+		case strings.HasSuffix(lower, ".rpm"):
+			format = "rpm"
+		case strings.HasSuffix(lower, ".apk"):
+			format = "apk"
+		case strings.HasSuffix(lower, ".appimage"):
+			format = "appimage"
+		}
+	}
+	if format == "deb" || format == "rpm" || format == "apk" {
+		// Package managers expect the matching suffix even when the download
+		// URL has none.
+		if !strings.HasSuffix(strings.ToLower(file), "."+format) {
+			renamed := file + "." + format
+			if err := os.Rename(file, renamed); err != nil {
+				return err
+			}
+			file = renamed
+		}
+	}
+	switch format {
+	case "deb":
+		if e.PM.ID != "apt" {
+			return fmt.Errorf("%s: .deb packages need apt, not %s", app.Name, e.PM.Name)
+		}
+		return e.Run(ctx, "apt-get", []string{"install", "-y", file}, true)
+	case "rpm":
+		switch e.PM.ID {
+		case "dnf":
+			return e.Run(ctx, "dnf", []string{"install", "-y", file}, true)
+		case "zypper":
+			return e.Run(ctx, "zypper", []string{"--non-interactive", "install", file}, true)
+		}
+		return fmt.Errorf("%s: .rpm packages need dnf or zypper, not %s", app.Name, e.PM.Name)
+	case "apk":
+		if e.PM.ID != "apk" {
+			return fmt.Errorf("%s: .apk packages need apk", app.Name)
+		}
+		return e.Run(ctx, "apk", []string{"add", "--allow-untrusted", file}, true)
+	case "appimage", "binary":
+		dest, err := e.installBinaryAs(file, m.Dest, m.Binary)
+		if err != nil {
+			return fmt.Errorf("%s: %w", app.Name, err)
+		}
+		e.printf("%s installed to %s", m.Binary, dest)
+		return nil
+	}
+	src, err := extract(file, filepath.Join(tmp, "x"), m.Binary)
+	if err != nil {
+		return fmt.Errorf("%s: %w", app.Name, err)
+	}
+	if src == "" {
+		src = file
+	}
+	dest, err := e.installBinaryAs(src, m.Dest, m.Binary)
 	if err != nil {
 		return fmt.Errorf("%s: %w", app.Name, err)
 	}
@@ -443,13 +560,35 @@ func (e *Engine) latestAsset(ctx context.Context, repo, pattern string) (asset, 
 		return asset{}, err
 	}
 	lower := strings.ToLower(pattern)
-	for _, a := range rel.Assets {
-		if strings.Contains(strings.ToLower(a.Name), lower) {
-			e.printf("release %s: %s", rel.Tag, a.Name)
-			return a, nil
+	var fallback *asset
+	for i := range rel.Assets {
+		a := rel.Assets[i]
+		name := strings.ToLower(a.Name)
+		if !strings.Contains(name, lower) {
+			continue
 		}
+		// Checksums and signatures often contain the archive name; only use
+		// them when nothing installable matches.
+		if strings.Contains(name, "sha256") || strings.Contains(name, "checksums") ||
+			strings.HasSuffix(name, ".sig") || strings.HasSuffix(name, ".asc") {
+			if fallback == nil {
+				fallback = &a
+			}
+			continue
+		}
+		e.printf("release %s: %s", rel.Tag, a.Name)
+		return a, nil
+	}
+	if fallback != nil {
+		e.printf("release %s: %s", rel.Tag, fallback.Name)
+		return *fallback, nil
 	}
 	return asset{}, fmt.Errorf("no asset matching %q in %s", pattern, rel.Tag)
+}
+
+// Download fetches a URL into a file, for callers that need a raw asset.
+func (e *Engine) Download(ctx context.Context, url, path string) error {
+	return e.download(ctx, url, path)
 }
 
 // download fetches url into path.
@@ -613,26 +752,44 @@ func unzip(archive, dir string) error {
 }
 
 func findBinary(dir, name string) (string, error) {
-	var found []string
+	var exact, prefixed, executable []string
 	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
+		base := strings.ToLower(d.Name())
+		want := strings.ToLower(name)
 		if d.Name() == name {
-			found = append(found, path)
+			exact = append(exact, path)
+		} else if want != "" && strings.HasPrefix(base, want) {
+			prefixed = append(prefixed, path)
+			if info, err := d.Info(); err == nil && info.Mode().Perm()&0o111 != 0 {
+				executable = append(executable, path)
+			}
 		}
 		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	if len(found) == 0 {
-		return "", fmt.Errorf("binary %q not found in archive", name)
+	// Upstream archives often name the file after the platform, e.g.
+	// netwatch-linux-x86_64, while the installed command is netwatch.
+	switch {
+	case len(exact) > 0:
+		return shortest(exact), nil
+	case len(executable) > 0:
+		return shortest(executable), nil
+	case len(prefixed) > 0:
+		return shortest(prefixed), nil
 	}
-	sort.Slice(found, func(i, j int) bool {
-		return len(found[i]) < len(found[j]) || (len(found[i]) == len(found[j]) && found[i] < found[j])
+	return "", fmt.Errorf("binary %q not found in archive", name)
+}
+
+func shortest(paths []string) string {
+	sort.Slice(paths, func(i, j int) bool {
+		return len(paths[i]) < len(paths[j]) || (len(paths[i]) == len(paths[j]) && paths[i] < paths[j])
 	})
-	return found[0], nil
+	return paths[0]
 }
 
 func (e *Engine) installBinary(src, destDir string) (string, error) {

@@ -22,6 +22,21 @@ func (m *Model) actions() []actionButton {
 	switch m.screen {
 	case screenPlatform:
 		return []actionButton{{key: "c", label: "ontinue", color: m.pal.Primary, zone: "platform:continue"}}
+	case screenShell:
+		return []actionButton{
+			{key: "b", label: "ack", color: m.pal.Secondary, zone: "shell:back"},
+			{key: "c", label: "ontinue", color: m.pal.Primary, zone: "shell:continue"},
+		}
+	case screenShellPrompt:
+		return []actionButton{
+			{key: "b", label: "ack", color: m.pal.Secondary, zone: "shellprompt:back"},
+			{key: "c", label: "ontinue", color: m.pal.Primary, zone: "shellprompt:continue"},
+		}
+	case screenShellTheme:
+		return []actionButton{
+			{key: "b", label: "ack", color: m.pal.Secondary, zone: "shelltheme:back"},
+			{key: "c", label: "ontinue", color: m.pal.Primary, zone: "shelltheme:continue"},
+		}
 	case screenNative:
 		return []actionButton{
 			{key: "b", label: "ack", color: m.pal.Secondary, zone: "native:back"},
@@ -70,17 +85,11 @@ func (m *Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 	if clicked("choice:yes", msg) {
 		m.choice, m.active = 0, true
-		if m.screen == screenConfirm {
-			return m, m.confirmYes()
-		}
-		return m, m.depsYes()
+		return m, m.yesNo(0)
 	}
 	if clicked("choice:no", msg) {
 		m.choice, m.active = 1, true
-		if m.screen == screenConfirm {
-			return m, m.confirmNo()
-		}
-		return m, m.depsNo()
+		return m, m.yesNo(1)
 	}
 
 	switch m.screen {
@@ -102,6 +111,29 @@ func (m *Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if i, ok := rowHit("pm", m.pmState, total, m.visible(total), msg); ok {
 			m.pmState.Jump(i, total, m.visible(total))
 			return m.updateKeys(tea.KeyMsg{Type: tea.KeyEnter})
+		}
+	case screenShell:
+		total := len(m.shellRows)
+		if i, ok := rowHit("shell", m.shellList, total, m.visible(total), msg); ok {
+			if app := appAtRow(m.shellRows, i, len(m.shells)); app >= 0 {
+				ui.JumpSelectable(&m.shellList, m.shellRows, i, m.visible(total))
+				id := m.shells[app].ID
+				m.shellSel[id] = !m.shellSel[id]
+			}
+		}
+	case screenShellPrompt:
+		for i := range m.promptOptions {
+			if clicked("shellprompt:item:"+itoa(i), msg) {
+				m.promptCursor = i
+				return m, m.enterShellTheme()
+			}
+		}
+	case screenShellTheme:
+		total := len(m.themeOptions)
+		if i, ok := rowHit("shelltheme", m.themeList, total, m.visible(total), msg); ok {
+			m.themeList.Jump(i, total, m.visible(total))
+			m.themeCursor = i
+			return m, m.enterNative()
 		}
 	case screenNative:
 		total := len(m.nativeRows)
@@ -139,6 +171,12 @@ func (m *Model) wheel(msg tea.MouseMsg) tea.Model {
 	case screenPM:
 		total := len(m.pmOptions)
 		m.pmState.Move(delta, total, m.visible(total))
+	case screenShell:
+		total := len(m.shellRows)
+		ui.MoveSelectable(&m.shellList, m.shellRows, delta, m.visible(total))
+	case screenShellTheme:
+		total := len(m.themeOptions)
+		m.themeList.Move(delta, total, m.visible(total))
 	case screenNative:
 		total := len(m.nativeRows)
 		ui.MoveSelectable(&m.nativeList, m.nativeRows, delta, m.visible(total))
@@ -153,8 +191,24 @@ func (m *Model) trigger(zoneID string) (tea.Model, tea.Cmd) {
 	switch zoneID {
 	case "platform:continue":
 		return m, m.enterDetect()
+	case "shell:back":
+		return m, m.enterShellAsk()
+	case "shell:continue":
+		return m, m.enterShellPrompt()
+	case "shellprompt:back":
+		return m, m.enterShell()
+	case "shellprompt:continue":
+		if m.promptCursor < len(m.promptOptions) {
+			m.promptID = m.promptOptions[m.promptCursor].ID
+		}
+		return m, m.enterShellTheme()
+	case "shelltheme:back":
+		return m, m.enterShellPrompt()
+	case "shelltheme:continue":
+		m.themeCursor = m.themeList.Cursor
+		return m, m.enterNative()
 	case "native:back":
-		return m, m.enterDeps()
+		return m, m.enterShellAsk()
 	case "native:continue":
 		return m, m.enterThird()
 	case "third:back":

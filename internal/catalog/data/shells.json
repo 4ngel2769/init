@@ -1,0 +1,56 @@
+{
+  "shells": [
+    {
+      "id": "fish",
+      "name": "fish",
+      "desc": "friendly interactive shell",
+      "packages": { "dnf": "fish", "apt": "fish", "pacman": "fish", "zypper": "fish", "apk": "fish", "xbps": "fish" }
+    },
+    {
+      "id": "zsh",
+      "name": "zsh",
+      "desc": "extensible bourne shell",
+      "packages": { "dnf": "zsh", "apt": "zsh", "pacman": "zsh", "zypper": "zsh", "apk": "zsh", "xbps": "zsh" }
+    },
+    {
+      "id": "bash",
+      "name": "bash",
+      "desc": "the GNU bourne-again shell",
+      "packages": { "dnf": "bash", "apt": "bash", "pacman": "bash", "zypper": "bash", "apk": "bash", "xbps": "bash" }
+    },
+    {
+      "id": "pwsh",
+      "name": "PowerShell",
+      "desc": "cross-platform PowerShell",
+      "command": "pwsh",
+      "packages": { "dnf": "powershell", "apt": "powershell", "zypper": "powershell" },
+      "script": "https://aka.ms/install-powershell.sh",
+      "args": []
+    }
+  ],
+  "prompts": [
+    {
+      "id": "oh-my-zsh",
+      "name": "oh-my-zsh",
+      "desc": "zsh framework with themes and plugins",
+      "shell": "zsh",
+      "commands": [
+        "if [ -d \"$HOME/.oh-my-zsh/.git\" ]; then git -C \"$HOME/.oh-my-zsh\" pull --ff-only || true; elif [ ! -d \"$HOME/.oh-my-zsh\" ]; then git clone --depth 1 https://github.com/ohmyzsh/ohmyzsh.git \"$HOME/.oh-my-zsh\"; else echo '~/.oh-my-zsh exists; keeping it'; fi",
+        "if [ ! -f \"$HOME/.zshrc\" ] && [ -f \"$HOME/.oh-my-zsh/templates/zshrc.zsh-template\" ]; then cp \"$HOME/.oh-my-zsh/templates/zshrc.zsh-template\" \"$HOME/.zshrc\"; fi"
+      ],
+      "themes": ["robbyrussell", "agnoster", "ys", "af-magic", "bureau", "fino-time"],
+      "theme_file": "~/.zshrc",
+      "theme_key": "ZSH_THEME"
+    },
+    {
+      "id": "oh-my-posh",
+      "name": "oh-my-posh",
+      "desc": "fast cross-shell prompt",
+      "shell": "any",
+      "script": "https://ohmyposh.dev/install.sh",
+      "args": ["-d", "~/.local/bin"],
+      "themes": ["jandedobbeleer", "atomic", "clean-detailed", "tokyonight_storm", "powerlevel10k_rainbow", "catppuccin_mocha"],
+      "theme_url": "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/{{theme}}.omp.json"
+    }
+  ]
+}

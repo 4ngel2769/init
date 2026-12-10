@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"init/internal/catalog"
@@ -36,6 +38,8 @@ func (m *Model) buildTasks() {
 			},
 		})
 	}
+
+	m.buildShellTasks(pm)
 
 	for _, r := range repos {
 		r := r
@@ -112,6 +116,23 @@ func (m *Model) taskPreview() []string {
 		}
 		lines = append(lines, "install "+strings.Join(dedupe(names), ", "))
 	}
+	if shells := m.selectedShells(); len(shells) > 0 {
+		names := make([]string, 0, len(shells))
+		for _, s := range shells {
+			names = append(names, s.Name)
+		}
+		lines = append(lines, "shells "+strings.Join(names, ", "))
+		if prompt, ok := m.chosenPrompt(); ok {
+			line := "prompt " + prompt.Name
+			if theme := m.chosenTheme(); theme != "" {
+				line += " (" + theme + ")"
+			}
+			lines = append(lines, line)
+		}
+		if def, ok := m.defaultShell(); ok {
+			lines = append(lines, "default shell "+def.Name)
+		}
+	}
 	selected := m.selectedNative()
 	for _, r := range m.cat.ReposFor(selected, m.info.Distro.Family) {
 		lines = append(lines, "enable "+r.Name)
@@ -152,6 +173,26 @@ func (m *Model) categoryHeader(cat catalog.Category) ui.ListItem {
 // categoryColor is the name colour shared by every app in a category.
 func (m *Model) categoryColor(cat catalog.Category) string {
 	return m.pal.Color(catalog.CategoryColor(cat))
+}
+
+// buildShellRows draws the shell list. It has a single group header so the
+// cursor-skipping and scroll behavior match the software lists.
+func (m *Model) buildShellRows() []ui.ListItem {
+	items := make([]ui.ListItem, 0, len(m.shells)+1)
+	items = append(items, ui.ListItem{
+		Header:      true,
+		Name:        "Terminal shells",
+		HeaderColor: m.pal.Color("lightblue"),
+	})
+	for _, s := range m.shells {
+		items = append(items, ui.ListItem{
+			ID:        s.ID,
+			Name:      s.Name,
+			Desc:      s.Desc,
+			NameColor: m.pal.Color("lightblue"),
+		})
+	}
+	return items
 }
 
 // buildNativeRows groups the first-party apps by category, inserting a header
@@ -308,6 +349,167 @@ func (m *Model) installSummary() string {
 		return fmt.Sprintf("%d task(s) complete", len(m.tasks))
 	}
 	return "installing"
+}
+
+// buildShellTasks adds the optional shell, prompt framework, theme and default
+// shell changes ahead of the app installs.
+func (m *Model) buildShellTasks(pm string) {
+	shells := m.selectedShells()
+	if len(shells) == 0 {
+		return
+	}
+	var pkgs []string
+	for _, s := range shells {
+		if p := s.PackageFor(pm); p != "" {
+			pkgs = append(pkgs, p)
+		}
+	}
+	if len(pkgs) > 0 {
+		pkgs = dedupe(pkgs)
+		m.tasks = append(m.tasks, task{
+			title:    "Installing shells [" + strings.Join(pkgs, ", ") + "]",
+			progress: -1,
+			run: func(ctx context.Context) error {
+				return m.engine.InstallPackages(ctx, pkgs...)
+			},
+		})
+	}
+	for _, s := range shells {
+		s := s
+		if s.PackageFor(pm) != "" || s.Script == "" {
+			continue
+		}
+		m.tasks = append(m.tasks, task{
+			title:    "Installing " + s.Name,
+			progress: -1,
+			run: func(ctx context.Context) error {
+				return m.engine.InstallScript(ctx, s.Name, s.Script, s.Args, s.Binary())
+			},
+		})
+	}
+
+	if prompt, ok := m.chosenPrompt(); ok {
+		m.tasks = append(m.tasks, task{
+			title:    "Installing " + prompt.Name,
+			progress: -1,
+			run: func(ctx context.Context) error {
+				if len(prompt.Commands) == 0 {
+					return m.engine.InstallScript(ctx, prompt.Name, prompt.Script, prompt.Args, "")
+				}
+				for _, line := range prompt.Commands {
+					if err := m.engine.Shell(ctx, line, false); err != nil {
+						return err
+					}
+				}
+				return nil
+			},
+		})
+		if theme := m.chosenTheme(); theme != "" {
+			m.tasks = append(m.tasks, task{
+				title:    "Applying " + prompt.Name + " theme " + theme,
+				progress: -1,
+				run: func(ctx context.Context) error {
+					return m.applyShellTheme(ctx, prompt, theme)
+				},
+			})
+		}
+	}
+
+	if first, ok := m.defaultShell(); ok && first.Binary() != "" {
+		m.tasks = append(m.tasks, task{
+			title:    "Setting " + first.Name + " as the default shell",
+			progress: -1,
+			run: func(ctx context.Context) error {
+				return m.setDefaultShell(ctx, first.Binary())
+			},
+		})
+	}
+}
+
+func (m *Model) chosenTheme() string {
+	if m.themeCursor < 0 || m.themeCursor >= len(m.themeOptions) {
+		return ""
+	}
+	return m.themeOptions[m.themeCursor]
+}
+
+// applyShellTheme writes the chosen theme into the shell configuration. The
+// oh-my-zsh themes are names in .zshrc; oh-my-posh themes are JSON presets.
+func (m *Model) applyShellTheme(ctx context.Context, prompt catalog.Prompt, theme string) error {
+	if prompt.ThemeKey != "" && prompt.ThemeFile != "" {
+		themeFile := detect.ExpandPath(prompt.ThemeFile)
+		line := fmt.Sprintf(
+			`file=%s; touch "$file"; if grep -q '^%s=' "$file"; then sed -i 's|^%s=.*|%s="%s"|' "$file"; else echo '%s="%s"' >> "$file"; fi`,
+			shellQuote(themeFile), prompt.ThemeKey, prompt.ThemeKey, prompt.ThemeKey, theme, prompt.ThemeKey, theme)
+		return m.engine.Shell(ctx, line, false)
+	}
+	if prompt.ThemeURL == "" {
+		return nil
+	}
+	url := strings.ReplaceAll(prompt.ThemeURL, "{{theme}}", theme)
+	dest := detect.ExpandPath("~/.config/oh-my-posh/" + theme + ".omp.json")
+	if err := detectMkdirAll(dest); err != nil {
+		return err
+	}
+	if err := m.engine.Download(ctx, url, dest); err != nil {
+		return err
+	}
+	shell := ""
+	if s, ok := m.defaultShell(); ok {
+		shell = s.ID
+	}
+	rc := rcFile(shell)
+	if rc == "" {
+		return nil
+	}
+	rc = detect.ExpandPath(rc)
+	var initLine string
+	switch shell {
+	case "fish":
+		initLine = fmt.Sprintf(`oh-my-posh init fish --config %s | source`, shellQuote(dest))
+	case "pwsh":
+		initLine = fmt.Sprintf(`oh-my-posh init pwsh --config %s | Invoke-Expression`, shellQuote(dest))
+	default:
+		initLine = fmt.Sprintf(`eval "$(oh-my-posh init %s --config %s)"`, shell, shellQuote(dest))
+	}
+	line := fmt.Sprintf(`file=%s; mkdir -p "$(dirname "$file")"; touch "$file"; grep -q 'oh-my-posh init' "$file" || echo %s >> "$file"`,
+		shellQuote(rc), shellQuote(initLine))
+	return m.engine.Shell(ctx, line, false)
+}
+
+func (m *Model) setDefaultShell(ctx context.Context, binary string) error {
+	user := os.Getenv("USER")
+	if user == "" {
+		user = m.username
+	}
+	line := fmt.Sprintf(
+		`bin=$(command -v %s) || { echo '%s not found'; exit 1; }; grep -qx "$bin" /etc/shells 2>/dev/null || echo "$bin" >> /etc/shells; if command -v chsh >/dev/null && chsh -s "$bin" %s; then exit 0; fi; usermod -s "$bin" %s`,
+		binary, binary, shellQuote(user), shellQuote(user))
+	return m.engine.Shell(ctx, line, true)
+}
+
+// rcFile is the startup file a shell reads for interactive sessions.
+func rcFile(shell string) string {
+	switch shell {
+	case "zsh":
+		return "~/.zshrc"
+	case "bash":
+		return "~/.bashrc"
+	case "fish":
+		return "~/.config/fish/config.fish"
+	case "pwsh":
+		return "~/.config/powershell/Microsoft.PowerShell_profile.ps1"
+	}
+	return ""
+}
+
+// shellQuote wraps a value in single quotes for sh.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func detectMkdirAll(path string) error {
+	return os.MkdirAll(filepath.Dir(path), 0o755)
 }
 
 // catalogAppSelected is a helper for tests and logging.

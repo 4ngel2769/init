@@ -28,8 +28,8 @@ type List struct {
 
 // Config is the on-disk configuration.
 type Config struct {
-	Mode       string `json:"mode"`        // auto, tui, cli
-	Theme      string `json:"theme"`       // auto, dark, light
+	Mode       string `json:"mode"`  // auto, tui, cli
+	Theme      string `json:"theme"` // auto, dark, light
 	Picker     Picker `json:"picker"`
 	List       List   `json:"list"`
 	InstallDir string `json:"install_dir"` // third-party binaries

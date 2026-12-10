@@ -41,14 +41,17 @@ go build -ldflags "-X main.version=1.0.0" -o init ./cmd/init
 3. Distribution and package manager detection
 4. Confirmation, or a manual distribution/package-manager picker
 5. Dependency check, with an offer to install anything missing
-6. First-party software
-7. Third-party software
-8. Review
-9. Install and completion
+6. Optional shell setup: install fish, zsh, bash or PowerShell, add
+   oh-my-zsh or oh-my-posh with a preset theme, and set the default shell
+7. First-party software
+8. Third-party software
+9. Review
+10. Install and completion
 
 System changes are collected into an ordered task list: dependencies first, then
-repositories, then the package index refresh, then the grouped native install,
-and finally one task per third-party app so a failure stays isolated.
+the optional shell, prompt framework, theme and default-shell change, then
+repositories, the package index refresh, the grouped native install, and finally
+one task per third-party app so a failure stays isolated.
 
 ## Keys
 
@@ -62,6 +65,8 @@ and finally one task per third-party app so a failure stays isolated.
 | `Enter` | Confirm, continue, or activate the focused button |
 | `y` / `n` | Answer a yes/no prompt directly |
 | `b` | Go back |
+| `←` `→` | Choose a prompt framework or theme |
+| `Enter` | Choose a shell theme or framework |
 | `c` | Continue |
 | `?` | Show or hide the category legend |
 | `r` | Retry a failed install |
@@ -137,8 +142,10 @@ The built-in lists live in `internal/catalog/data/` and are compiled into the
 binary:
 
 - `native.json` — packages from the distribution's own repositories.
-- `thirdparty.json` — upstream installers, GitHub releases, AppImages and AUR.
+- `thirdparty.json` — upstream installers, GitHub releases, AppImages, distro
+  packages and AUR.
 - `repos.json` — repositories a native package may need first.
+- `shells.json` — shells and prompt frameworks for the optional shell step.
 
 To extend a catalog without rebuilding, copy a file to
 `~/.config/init/catalog/` with the same name. Entries are appended after the
@@ -175,8 +182,8 @@ filtered by distribution family, so `rpmfusion-free` only applies to Fedora,
 entry install directly.
 
 `category` groups the entry and chooses its colour. The values are `web`,
-`comms`, `dev`, `media`, `gaming`, `security` and `util`. An empty or unknown
-value falls back to `util`.
+`comms`, `dev`, `ai`, `editor`, `media`, `gaming`, `security`, `osint` and
+`util`. An empty or unknown value falls back to `util`.
 
 ### Repository entries
 
@@ -238,8 +245,15 @@ Supported `type` values:
 | `script` | `url` | Runs `curl -fsSL URL \| sh` (or `wget`) with optional `args`, e.g. `["-y"]`. |
 | `binary` | `url`, `binary` | Downloads a single executable. |
 | `appimage` | `url`, `binary` | Downloads an AppImage, installs it under `binary`, and makes it executable. |
+| `package` | `url`, optional `binary`, `format` | Downloads a package file. `.deb` uses apt, `.rpm` uses dnf or zypper, `.apk` uses apk; archives are extracted and a standalone file is installed as a binary. |
+| `command` | `commands` | Runs shell lines as-is, for `npm`, `pip`, `go install` and similar upstream instructions. |
 | `aur` | `package` | Installs with `yay` or `paru` on Arch only. |
 | `git` | `repo` or `url`, `binary`, optional `build` | Clones, runs the `build` commands in the clone, then installs `binary`. |
+
+`binary`, `appimage` and `package` accept `url`, or `url_amd64` and `url_arm64`
+for downloads whose names differ by architecture. `package` also accepts
+`format` (`deb`, `rpm`, `apk`, `appimage`, `archive`, `binary`) when the URL has
+no useful extension.
 
 Release assets can use one `asset` pattern with `{{arch}}` (replaced by
 `amd64`/`arm64`), or separate `asset_amd64` and `asset_arm64` fields. Matching
@@ -265,6 +279,55 @@ A per-manager override is useful when the best method differs by distribution:
 }
 ```
 
+### Shell entries
+
+`shells.json` feeds the optional shell step. A shell is installed from the
+distribution package when one exists, otherwise from its installer script.
+
+```json
+{
+  "shells": [
+    {
+      "id": "fish",
+      "name": "fish",
+      "desc": "friendly interactive shell",
+      "packages": { "dnf": "fish", "apt": "fish", "pacman": "fish" },
+      "command": "fish"
+    },
+    {
+      "id": "pwsh",
+      "name": "PowerShell",
+      "command": "pwsh",
+      "packages": { "dnf": "powershell", "apt": "powershell" },
+      "script": "https://aka.ms/install-powershell.sh"
+    }
+  ],
+  "prompts": [
+    {
+      "id": "oh-my-zsh",
+      "name": "oh-my-zsh",
+      "shell": "zsh",
+      "script": "https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh",
+      "args": ["--unattended"],
+      "themes": ["robbyrussell", "agnoster"],
+      "theme_file": "~/.zshrc",
+      "theme_key": "ZSH_THEME"
+    }
+  ]
+}
+```
+
+`command` is the binary used for the default-shell change; it defaults to the
+id. `script` is the fallback installer. For a prompt, `shell` is a required
+shell id or `any`. A prompt may use `commands` instead of `script`: each line
+runs in order, so it can be idempotent (oh-my-zsh clones or updates its folder
+and only seeds `.zshrc` when it is missing). `theme_url` downloads a theme file
+(`{{theme}}` is replaced) for frameworks such as oh-my-posh, while `theme_file`
+and `theme_key` edit a shell rc file for name-based themes.
+
+Upstream installers run with `bash` when it is available and `sh` otherwise,
+because several of them declare bash but are piped to a shell.
+
 ## Project layout
 
 ```text
@@ -288,6 +351,10 @@ The install log is written to `~/.local/state/init/init.log`.
 - Archive extraction rejects entries that escape the destination directory.
 - A failed task stops the run; `r` retries that task without repeating earlier
   successes, and `s` skips it and continues with the remaining tasks.
+- Local `.deb`, `.rpm` and `.apk` files are installed only with their matching
+  package manager; the run fails clearly otherwise.
+- Changing the default shell uses `chsh` after adding the shell to
+  `/etc/shells`, and only runs when a shell was selected.
 - `NO_COLOR` and redirected output degrade cleanly to plain text.
 
 ## Development

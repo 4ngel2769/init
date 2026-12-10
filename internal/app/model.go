@@ -35,6 +35,10 @@ const (
 	screenPM
 	screenDeps
 	screenDepsConfirm
+	screenShellAsk
+	screenShell
+	screenShellPrompt
+	screenShellTheme
 	screenNative
 	screenThird
 	screenReview
@@ -99,6 +103,19 @@ type Model struct {
 	thirdRows  []ui.ListItem
 	showLegend bool
 
+	shells        []catalog.Shell
+	shellOn       bool
+	shellSel      map[string]bool
+	shellList     ui.ListState
+	shellRows     []ui.ListItem
+	promptOptions []catalog.Prompt
+	promptCursor  int
+	promptID      string
+	themeOptions  []string
+	themeCursor   int
+	themeList     ui.ListState
+	shellDefault  string
+
 	missing      []detect.MissingDep
 	depsChecked  bool
 	installDeps  bool
@@ -154,6 +171,7 @@ func New(cfg config.Config, cat catalog.Catalog, dryRun bool, version string) *M
 		height:    24,
 		nativeSel: map[string]bool{},
 		thirdSel:  map[string]bool{},
+		shellSel:  map[string]bool{},
 	}
 }
 
@@ -220,7 +238,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.depsChecked = true
 		if m.screen == screenDeps {
 			if len(m.missing) == 0 {
-				return m, m.enterNative()
+				return m, m.enterShellAsk()
 			}
 			m.screen = screenDepsConfirm
 			m.focus, m.active = 0, false
@@ -276,8 +294,14 @@ func (m *Model) updateKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		})
 	case screenDeps:
 		// Waiting on the check.
-	case screenDepsConfirm:
+	case screenDepsConfirm, screenShellAsk:
 		return m.keysConfirm(key)
+	case screenShell:
+		return m.keysShell(key)
+	case screenShellPrompt:
+		return m.keysShellPrompt(key)
+	case screenShellTheme:
+		return m.keysShellTheme(key)
 	case screenNative:
 		return m.keysNative(key)
 	case screenThird:
@@ -342,23 +366,41 @@ func (m *Model) keysConfirm(key string) (tea.Model, tea.Cmd) {
 		m.active = true
 	case "y", "Y":
 		m.choice, m.active = 0, true
-		return m, m.confirmYes()
+		return m, m.yesNo(0)
 	case "n", "N":
 		m.choice, m.active = 1, true
-		return m, m.confirmNo()
+		return m, m.yesNo(1)
 	case "enter", " ":
-		if m.screen == screenConfirm {
-			if m.choice == 0 {
-				return m, m.confirmYes()
-			}
-			return m, m.confirmNo()
-		}
-		if m.choice == 0 {
-			return m, m.depsYes()
-		}
-		return m, m.depsNo()
+		return m, m.yesNo(m.choice)
 	}
 	return m, nil
+}
+
+// yesNo runs the action behind a yes/no prompt on the current screen.
+func (m *Model) yesNo(choice int) tea.Cmd {
+	switch m.screen {
+	case screenConfirm:
+		if choice == 0 {
+			return m.confirmYes()
+		}
+		return m.confirmNo()
+	case screenDepsConfirm:
+		if choice == 0 {
+			return m.depsYes()
+		}
+		return m.depsNo()
+	case screenShellAsk:
+		if choice == 0 {
+			return m.enterShell()
+		}
+		m.shellOn = false
+		m.shellSel = map[string]bool{}
+		m.promptID = ""
+		m.themeOptions = nil
+		m.themeCursor = 0
+		return m.enterNative()
+	}
+	return nil
 }
 
 const (
@@ -476,12 +518,232 @@ func (m *Model) enterDeps() tea.Cmd {
 
 func (m *Model) depsYes() tea.Cmd {
 	m.installDeps = true
-	return m.enterNative()
+	return m.enterShellAsk()
 }
 
 func (m *Model) depsNo() tea.Cmd {
 	m.installDeps = false
-	return m.enterNative()
+	return m.enterShellAsk()
+}
+
+// enterShellAsk offers the optional shell customization step.
+func (m *Model) enterShellAsk() tea.Cmd {
+	m.screen = screenShellAsk
+	m.focus, m.active = 0, false
+	m.choice = 0
+	return nil
+}
+
+// enterShell shows the shells that can be installed.
+func (m *Model) enterShell() tea.Cmd {
+	m.shellOn = true
+	m.shells = m.cat.Shells
+	m.shellRows = m.buildShellRows()
+	m.screen = screenShell
+	m.focus = 0
+	m.selectFirst(&m.shellList, m.shellRows)
+	return nil
+}
+
+// enterShellPrompt picks a prompt framework compatible with the first selected
+// shell. Nothing selected or no framework simply continues to the app lists.
+func (m *Model) enterShellPrompt() tea.Cmd {
+	m.promptOptions = nil
+	m.promptCursor = 0
+	m.promptID = ""
+	first := ""
+	for _, s := range m.selectedShells() {
+		first = s.ID
+		break
+	}
+	if first != "" {
+		for _, p := range m.cat.Prompts {
+			for _, s := range m.selectedShells() {
+				if p.SupportsShell(s.ID) {
+					m.promptOptions = append(m.promptOptions, p)
+					break
+				}
+			}
+		}
+	}
+	if len(m.promptOptions) == 0 {
+		return m.enterNative()
+	}
+	m.screen = screenShellPrompt
+	m.focus = 0
+	return nil
+}
+
+func (m *Model) enterShellTheme() tea.Cmd {
+	m.themeOptions = nil
+	m.themeCursor = 0
+	m.themeList = ui.ListState{}
+	prompt, ok := m.chosenPrompt()
+	if !ok {
+		return m.enterNative()
+	}
+	m.themeOptions = prompt.Themes
+	if len(m.themeOptions) == 0 {
+		return m.enterNative()
+	}
+	m.screen = screenShellTheme
+	m.focus = 0
+	m.themeList.Clamp(len(m.themeOptions), m.visible(len(m.themeOptions)))
+	return nil
+}
+
+func (m *Model) chosenPrompt() (catalog.Prompt, bool) {
+	for _, p := range m.promptOptions {
+		if p.ID == m.promptID {
+			return p, true
+		}
+	}
+	return catalog.Prompt{}, false
+}
+
+func (m *Model) selectedShells() []catalog.Shell {
+	if !m.shellOn {
+		return nil
+	}
+	var out []catalog.Shell
+	for _, s := range m.shells {
+		if m.shellSel[s.ID] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// defaultShell is the shell made the login shell: the chosen prompt's shell
+// when it is selected (oh-my-zsh implies zsh), otherwise the first selected.
+func (m *Model) defaultShell() (catalog.Shell, bool) {
+	shells := m.selectedShells()
+	if len(shells) == 0 {
+		return catalog.Shell{}, false
+	}
+	if p, ok := m.chosenPrompt(); ok && p.Shell != "" && p.Shell != "any" {
+		for _, s := range shells {
+			if s.ID == p.Shell {
+				return s, true
+			}
+		}
+	}
+	return shells[0], true
+}
+
+func (m *Model) keysShell(key string) (tea.Model, tea.Cmd) {
+	rows := m.shellRows
+	visible := m.visible(len(rows))
+	switch key {
+	case "up", "k":
+		ui.MoveSelectable(&m.shellList, rows, -1, visible)
+	case "down", "j":
+		ui.MoveSelectable(&m.shellList, rows, 1, visible)
+	case "pgup":
+		ui.MoveSelectable(&m.shellList, rows, -visible, visible)
+	case "pgdown":
+		ui.MoveSelectable(&m.shellList, rows, visible, visible)
+	case " ":
+		if m.focus == 0 {
+			if i := appAtRow(rows, m.shellList.Cursor, len(m.shells)); i >= 0 {
+				id := m.shells[i].ID
+				m.shellSel[id] = !m.shellSel[id]
+			}
+		}
+	case "tab":
+		m.focus = (m.focus + 1) % 3
+	case "shift+tab":
+		m.focus = (m.focus + 2) % 3
+	case "left", "h":
+		if m.focus > 1 {
+			m.focus--
+		}
+	case "right", "l":
+		if m.focus > 0 && m.focus < 2 {
+			m.focus++
+		}
+	case "b", "esc":
+		return m, m.enterShellAsk()
+	case "c":
+		return m, m.enterShellPrompt()
+	case "enter":
+		if m.focus == 1 {
+			return m, m.enterShellAsk()
+		}
+		return m, m.enterShellPrompt()
+	}
+	return m, nil
+}
+
+func (m *Model) keysShellPrompt(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "tab":
+		m.focus = (m.focus + 1) % 3
+	case "shift+tab":
+		m.focus = (m.focus + 2) % 3
+	case "left", "h":
+		if m.focus == 0 {
+			if m.promptCursor > 0 {
+				m.promptCursor--
+			}
+		} else if m.focus > 1 {
+			m.focus--
+		}
+	case "right", "l":
+		if m.focus == 0 {
+			if m.promptCursor < len(m.promptOptions)-1 {
+				m.promptCursor++
+			}
+		} else if m.focus < 2 {
+			m.focus++
+		}
+	case "b", "esc":
+		return m, m.enterShell()
+	case "enter", " ", "c":
+		if m.focus == 1 {
+			return m, m.enterShell()
+		}
+		if m.promptCursor < len(m.promptOptions) {
+			m.promptID = m.promptOptions[m.promptCursor].ID
+		}
+		return m, m.enterShellTheme()
+	}
+	return m, nil
+}
+
+func (m *Model) keysShellTheme(key string) (tea.Model, tea.Cmd) {
+	visible := m.visible(len(m.themeOptions))
+	switch key {
+	case "up", "k":
+		m.themeList.Move(-1, len(m.themeOptions), visible)
+	case "down", "j":
+		m.themeList.Move(1, len(m.themeOptions), visible)
+	case "pgup":
+		m.themeList.Move(-visible, len(m.themeOptions), visible)
+	case "pgdown":
+		m.themeList.Move(visible, len(m.themeOptions), visible)
+	case "tab":
+		m.focus = (m.focus + 1) % 3
+	case "shift+tab":
+		m.focus = (m.focus + 2) % 3
+	case "left", "h":
+		if m.focus > 1 {
+			m.focus--
+		}
+	case "right", "l":
+		if m.focus > 0 && m.focus < 2 {
+			m.focus++
+		}
+	case "b", "esc":
+		return m, m.enterShellPrompt()
+	case "enter", " ", "c":
+		if m.focus == 1 {
+			return m, m.enterShellPrompt()
+		}
+		m.themeCursor = m.themeList.Cursor
+		return m, m.enterNative()
+	}
+	return m, nil
 }
 
 func (m *Model) enterNative() tea.Cmd {
@@ -581,13 +843,13 @@ func (m *Model) keysNative(key string) (tea.Model, tea.Cmd) {
 			m.focus++
 		}
 	case "b":
-		return m, m.enterDeps()
+		return m, m.enterShellAsk()
 	case "c":
 		return m, m.enterThird()
 	case "enter":
 		switch m.focus {
 		case 1:
-			return m, m.enterDeps()
+			return m, m.enterShellAsk()
 		default:
 			return m, m.enterThird()
 		}
@@ -596,7 +858,7 @@ func (m *Model) keysNative(key string) (tea.Model, tea.Cmd) {
 			m.showLegend = false
 			return m, nil
 		}
-		return m, m.enterDeps()
+		return m, m.enterShellAsk()
 	}
 	return m, nil
 }
@@ -902,5 +1164,9 @@ func (m *Model) openLog() {
 func (m *Model) summary() string {
 	native := len(m.selectedNative())
 	third := len(m.selectedThird())
-	return fmt.Sprintf("%d native, %d third-party", native, third)
+	out := fmt.Sprintf("%d native, %d third-party", native, third)
+	if n := len(m.selectedShells()); n > 0 {
+		out += fmt.Sprintf(", %d shell(s)", n)
+	}
+	return out
 }

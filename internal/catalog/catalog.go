@@ -27,6 +27,9 @@ var thirdPartyJSON []byte
 //go:embed data/repos.json
 var reposJSON []byte
 
+//go:embed data/shells.json
+var shellsJSON []byte
+
 // NativeApp is a package available from the distribution's own channels.
 type NativeApp struct {
 	ID       string            `json:"id"`
@@ -58,20 +61,35 @@ type Repo struct {
 
 // Install is one way to install a third-party application.
 type Install struct {
-	Type string `json:"type"` // release, script, binary, appimage, aur, git
+	Type string `json:"type"` // release, script, binary, appimage, package, aur, git, command
 
-	Repo   string `json:"repo"`   // owner/name for release and git
-	URL    string `json:"url"`    // script, binary, appimage, or clone URL
-	Args   []string `json:"args"` // script installer arguments, e.g. ["-y"]
-	Asset  string `json:"asset"`  // release asset match; {{arch}} is replaced
-	AMD64  string `json:"asset_amd64"`
-	ARM64  string `json:"asset_arm64"`
-	Binary string `json:"binary"` // command name inside the archive / after install
-	Dest   string `json:"dest"`   // install directory, defaults to ~/.local/bin
-	Script string `json:"script"` // optional post-download command for release
+	Repo     string   `json:"repo"` // owner/name for release and git
+	URL      string   `json:"url"`  // script, binary, appimage, package, or clone URL
+	URLAMD64 string   `json:"url_amd64"`
+	URLARM64 string   `json:"url_arm64"`
+	Args     []string `json:"args"`  // script installer arguments, e.g. ["-y"]
+	Asset    string   `json:"asset"` // release asset match; {{arch}} is replaced
+	AMD64    string   `json:"asset_amd64"`
+	ARM64    string   `json:"asset_arm64"`
+	Binary   string   `json:"binary"` // command name inside the archive / after install
+	Dest     string   `json:"dest"`   // install directory, defaults to ~/.local/bin
+	Format   string   `json:"format"` // package type: deb, rpm, apk, appimage, archive, binary
+	Script   string   `json:"script"` // optional post-download command for release
 
-	AURPackage string `json:"package"` // aur package name
-	Build      []string `json:"build"` // git method: commands run inside the clone
+	AURPackage string   `json:"package"`  // aur package name
+	Build      []string `json:"build"`    // git method: commands run inside the clone
+	Commands   []string `json:"commands"` // command method: shell lines to run
+}
+
+// FileURL picks the architecture-specific download URL when one is set.
+func (m Install) FileURL(arch string) string {
+	if arch == "arm64" && m.URLARM64 != "" {
+		return m.URLARM64
+	}
+	if arch != "arm64" && m.URLAMD64 != "" {
+		return m.URLAMD64
+	}
+	return m.URL
 }
 
 // ThirdParty is an application installed outside the distribution channels.
@@ -99,11 +117,61 @@ func (a ThirdParty) Method(pm string) *Install {
 // Available reports whether the app can be installed on this manager.
 func (a ThirdParty) Available(pm string) bool { return a.Method(pm) != nil }
 
+// Shell is a login shell init can install and make the default.
+type Shell struct {
+	ID       string            `json:"id"`
+	Name     string            `json:"name"`
+	Desc     string            `json:"desc"`
+	Packages map[string]string `json:"packages"` // package manager id -> package name
+	Command  string            `json:"command"`  // binary name, defaults to ID
+	Script   string            `json:"script"`   // fallback installer when no package exists
+	Args     []string          `json:"args"`
+}
+
+// PackageFor returns the package name for a package manager, or "".
+func (s Shell) PackageFor(pm string) string {
+	if s.Packages == nil {
+		return ""
+	}
+	return s.Packages[pm]
+}
+
+// Binary is the command that starts the shell.
+func (s Shell) Binary() string {
+	if s.Command != "" {
+		return s.Command
+	}
+	return s.ID
+}
+
+// Prompt is a prompt framework installed on top of a shell, optionally with a
+// preset theme.
+type Prompt struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Desc      string   `json:"desc"`
+	Shell     string   `json:"shell"` // required shell id, or "any"
+	Script    string   `json:"script"`
+	Args      []string `json:"args"`
+	Commands  []string `json:"commands"` // idempotent alternative to the installer script
+	Themes    []string `json:"themes"`
+	ThemeURL  string   `json:"theme_url"`  // {{theme}} is replaced; downloads a theme file
+	ThemeFile string   `json:"theme_file"` // rc file the theme is written into
+	ThemeKey  string   `json:"theme_key"`  // e.g. ZSH_THEME
+}
+
+// SupportsShell reports whether a prompt can be installed for a shell.
+func (p Prompt) SupportsShell(shell string) bool {
+	return p.Shell == "" || p.Shell == "any" || p.Shell == shell
+}
+
 // Catalog is the full set of lists.
 type Catalog struct {
 	Native     []NativeApp
 	ThirdParty []ThirdParty
 	Repos      map[string]Repo
+	Shells     []Shell
+	Prompts    []Prompt
 }
 
 // Repo returns a repository definition by id.
@@ -198,6 +266,11 @@ type repoFile struct {
 	Repos []Repo `json:"repos"`
 }
 
+type shellFile struct {
+	Shells  []Shell  `json:"shells"`
+	Prompts []Prompt `json:"prompts"`
+}
+
 // Load parses the embedded catalogs and merges any user catalog directory.
 // extraDir may be empty.
 func Load(extraDir string) (Catalog, error) {
@@ -219,8 +292,14 @@ func Load(extraDir string) (Catalog, error) {
 	for _, r := range rf.Repos {
 		cat.Repos[r.ID] = r
 	}
+	var sf shellFile
+	if err := json.Unmarshal(shellsJSON, &sf); err != nil {
+		return cat, fmt.Errorf("shell catalog: %w", err)
+	}
 	cat.Native = nf.Apps
 	cat.ThirdParty = tf.Apps
+	cat.Shells = sf.Shells
+	cat.Prompts = sf.Prompts
 
 	if extraDir != "" {
 		var extraNative nativeFile
@@ -245,6 +324,14 @@ func Load(extraDir string) (Catalog, error) {
 		for _, r := range extraRepos.Repos {
 			cat.Repos[r.ID] = r
 		}
+
+		var extraShells shellFile
+		err = cat.mergeFile(filepath.Join(extraDir, "shells.json"), &extraShells)
+		if err != nil && !os.IsNotExist(err) {
+			return cat, fmt.Errorf("user shell catalog: %w", err)
+		}
+		cat.Shells = append(cat.Shells, extraShells.Shells...)
+		cat.Prompts = append(cat.Prompts, extraShells.Prompts...)
 	}
 	return cat, cat.Validate()
 }
@@ -316,6 +403,29 @@ func (c Catalog) Validate() error {
 			problems = append(problems, "repo "+id+": no commands")
 		}
 	}
+	seenShell := map[string]bool{}
+	for i, s := range c.Shells {
+		if s.ID == "" || s.Name == "" {
+			problems = append(problems, fmt.Sprintf("shell[%d]: id and name are required", i))
+		}
+		if seenShell[s.ID] {
+			problems = append(problems, "duplicate shell id "+s.ID)
+		}
+		seenShell[s.ID] = true
+	}
+	seenPrompt := map[string]bool{}
+	for i, p := range c.Prompts {
+		if p.ID == "" || p.Name == "" {
+			problems = append(problems, fmt.Sprintf("prompt[%d]: id and name are required", i))
+		}
+		if seenPrompt[p.ID] {
+			problems = append(problems, "duplicate prompt id "+p.ID)
+		}
+		seenPrompt[p.ID] = true
+		if p.Script == "" && len(p.Commands) == 0 {
+			problems = append(problems, "prompt "+p.ID+": no script or commands")
+		}
+	}
 	if len(problems) > 0 {
 		return fmt.Errorf("%s", strings.Join(problems, "; "))
 	}
@@ -338,12 +448,16 @@ func validateInstall(m Install) error {
 		if m.URL == "" {
 			return fmt.Errorf("script install needs a url")
 		}
-	case "binary", "appimage":
-		if m.URL == "" {
+	case "binary", "appimage", "package":
+		if m.URL == "" && m.URLAMD64 == "" && m.URLARM64 == "" {
 			return fmt.Errorf("%s install needs a url", m.Type)
 		}
-		if m.Binary == "" {
+		if m.Type != "package" && m.Binary == "" {
 			return fmt.Errorf("%s install needs a binary name", m.Type)
+		}
+	case "command":
+		if len(m.Commands) == 0 {
+			return fmt.Errorf("command install needs at least one command")
 		}
 	case "aur":
 		if m.AURPackage == "" {

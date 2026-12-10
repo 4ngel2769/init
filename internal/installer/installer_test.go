@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"init/internal/catalog"
 	"init/internal/detect"
 )
 
@@ -45,6 +46,50 @@ func TestLatestAssetMatchesCaseInsensitively(t *testing.T) {
 	}
 	if got.URL != "https://example/linux" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestLatestAssetPrefersInstallableOverChecksum(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tag_name":"v1","assets":[
+			{"name":"tool-linux.tar.gz.sha256","browser_download_url":"https://example/sum"},
+			{"name":"tool-linux.tar.gz","browser_download_url":"https://example/tool"}
+		]}`))
+	}))
+	defer srv.Close()
+
+	e := New(pmStub(), "debian")
+	e.APIBase = srv.URL
+	got, err := e.latestAsset(context.Background(), "o/r", "linux.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "tool-linux.tar.gz" {
+		t.Fatalf("picked %q, want the archive over its checksum", got.Name)
+	}
+}
+
+func TestInstallPackageArchive(t *testing.T) {
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "tool.tar.gz")
+	writeTarGz(t, archive, "pkg/tool", []byte("package binary"))
+	srv := httptest.NewServer(http.FileServer(http.Dir(dir)))
+	defer srv.Close()
+
+	e := New(pmStub(), "debian")
+	dest := t.TempDir()
+	app := catalog.ThirdParty{ID: "x", Name: "x"}
+	m := catalog.Install{Type: "package", URL: srv.URL + "/tool.tar.gz", Binary: "tool", Dest: dest}
+	if err := e.installPackage(context.Background(), app, m); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dest, "tool"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "package binary" {
+		t.Fatalf("content: %q", b)
 	}
 }
 
@@ -163,6 +208,33 @@ func TestExtractLeavesPlainFileAlone(t *testing.T) {
 	}
 	if got != file {
 		t.Fatalf("plain file should be returned unchanged, got %q", got)
+	}
+}
+
+func TestFindBinaryFallsBackToPlatformName(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "netwatch"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	platform := filepath.Join(dir, "netwatch", "netwatch-linux-x86_64")
+	if err := os.WriteFile(platform, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := findBinary(dir, "netwatch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != platform {
+		t.Fatalf("got %q, want %q", got, platform)
+	}
+
+	// An exact match still wins over a prefixed sibling.
+	exact := filepath.Join(dir, "netwatch", "netwatch")
+	if err := os.WriteFile(exact, []byte("exact"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := findBinary(dir, "netwatch"); err != nil || got != exact {
+		t.Fatalf("exact match: %q %v", got, err)
 	}
 }
 
