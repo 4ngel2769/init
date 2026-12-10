@@ -63,6 +63,19 @@ type Manifest struct {
 	Counts    map[string]int  `json:"counts,omitempty"`
 }
 
+// ReadManifest reads DIR/bank.json.
+func ReadManifest(dir string) (Manifest, error) {
+	var man Manifest
+	b, err := os.ReadFile(filepath.Join(dir, "bank.json"))
+	if err != nil {
+		return man, err
+	}
+	if err := json.Unmarshal(b, &man); err != nil {
+		return man, fmt.Errorf("bank.json: %w", err)
+	}
+	return man, nil
+}
+
 // Source is one place a bank can come from. Dir wins over URL and is how a
 // bank is used from a checkout while it is being written.
 type Source struct {

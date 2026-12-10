@@ -31,6 +31,8 @@ func run(args []string) int {
 	switch args[0] {
 	case "manifest":
 		return manifestCmd(args[1:])
+	case "pack":
+		return packCmd(args[1:])
 	case "lint":
 		return lintCmd(args[1:])
 	case "import-arco":
@@ -49,13 +51,18 @@ func usage() {
 	fmt.Fprint(os.Stderr, `banktool - maintain the init content bank
 
 Usage:
-  banktool manifest -dir DIR [-name NAME] [-version VERSION]
+  banktool manifest -dir DIR [-name NAME] -version VERSION
+  banktool pack -dir DIR -version VERSION [-out FILE]
   banktool lint -dir DIR
   banktool import-arco -registry PATH -categories PATH -out PATH [-validate]
 
 manifest writes DIR/bank.json with a sha256 for every file in DIR. A release
 tarball is built from the same directory, so the checksums describe exactly
 what init downloads.
+
+pack writes the manifest and then the release tarball in one step, so the two
+can never disagree. The archive is reproducible: fixed entry metadata and a
+sorted walk.
 
 import-arco converts packages that only exist on Arch into arco.json. With
 -validate each package is checked against the Arch repositories and the AUR;

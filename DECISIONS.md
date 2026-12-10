@@ -86,12 +86,18 @@ One archive per bank version, plus a manifest.
 `bank-<version>.tar.gz` + `bank.json`. Fetching is one request, verification is
 one checksum list, caching is one directory. No `git` dependency on the target.
 
+The bank content lives in `bank/` inside the content repository and the release
+archive is packed from inside that directory, so `bank.json` hashes content
+only. Hashing a whole repository root would drag `.git`, docs and the retired
+bash flow into the manifest, and `.git` changes on every commit.
+
 ### 9. Bank updates — pinned until changed
 
 **Consequence:** the resolved bank ref and artifact hashes are written into the
-run log and into `~/.config/init/`. `--bank` selects a ref, `--bank-pin` freezes
-it, and no run silently refreshes content. An update is an explicit action that
-shows the version delta.
+run log and into `~/.local/state/init/bank.json`. `--bank` adds a source for one
+run, configured banks stack, and no run silently refreshes content: the official
+bank stays at its pinned ref until the user changes it. An update is an explicit
+action that shows the version delta.
 
 ### 10. Official bank plus user banks
 
@@ -319,7 +325,7 @@ milestone then reorganises the repo to fit a contract that is already exercised.
 | # | Milestone | Deliverable |
 |---|---|---|
 | M1 | Bank client | `internal/bank`: manifest fetch, sha256 verify, cache, precedence, pinning, conflict reporting — proven against current os-configs content |
-| M2 | Bank scaffolding | os-configs reorganised to `bank.json` + `presets/` + `catalog/` + `session/` + `shells/` + `dotfiles/`; bash flow reduced to the shim |
+| M2 | Bank scaffolding | os-configs reorganised to a `bank/` content root (`bank.json` + `presets/` + `catalog/` + `session/` + `dotfiles/`); bash flow reduced to the shim |
 | M3 | Presets | preset model, platform/GPU filtering, grid screen with dimmed-unavailable behaviour, `--preset`/`--custom` |
 | M4 | Dotfiles | layered resolution, backup + symlink deploy, session detection |
 | M5 | Session | DE/WM + display manager screen and tasks |
