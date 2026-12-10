@@ -163,7 +163,7 @@ defaults.
 embedded  <  official bank  <  user banks  <  ~/.config/init/
 ```
 
-The official bank is pinned per machine (`~/.local/state/init/bank.json`), so a new release never changes a machine's content until the user asks for it. A bank that cannot be fetched is a warning and the rest still loads; a cached copy is used when offline.
+The official bank is pinned: the ref comes from the binary, so content changes only when `init` is upgraded. An override in `~/.config/init/bank.json` (or a bank entry in the config) keeps a machine on another ref. A bank that cannot be fetched is a warning and the rest still loads; a cached copy is used when offline.
 
 ```text
 bank.json

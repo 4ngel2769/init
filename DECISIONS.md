@@ -93,11 +93,7 @@ bash flow into the manifest, and `.git` changes on every commit.
 
 ### 9. Bank updates — pinned until changed
 
-**Consequence:** the resolved bank ref and artifact hashes are written into the
-run log and into `~/.local/state/init/bank.json`. `--bank` adds a source for one
-run, configured banks stack, and no run silently refreshes content: the official
-bank stays at its pinned ref until the user changes it. An update is an explicit
-action that shows the version delta.
+**Consequence:** the resolved bank ref is written into the run log, and an override lives in `~/.config/init/bank.json`. `--bank` adds a source for one run, configured banks stack, and no run silently refreshes content: the official bank stays at the ref the binary ships until the user pins another. An update is an explicit action that shows the version delta.
 
 ### 10. Official bank plus user banks
 

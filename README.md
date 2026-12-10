@@ -120,6 +120,7 @@ Set `NO_COLOR=1` for plain text.
 ## Documentation
 
 - [TECHNICAL.md](TECHNICAL.md) — requirements, build and cross-compile, keys, configuration, catalog format and install methods.
+- [DECISIONS.md](DECISIONS.md) — the design contract: every decision and the milestone it belongs to.
 - [examples/config.json](examples/config.json) — annotated-by-example configuration file.
 
 <div align="center">
