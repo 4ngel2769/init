@@ -4,7 +4,7 @@
 
 **Set up a fresh Linux machine without the busywork.**
 
-Detects your distribution and package manager, starts from a preset (or a fully custom selection), optionally sets up your shell and prompt, desktop session and dotfiles, and installs the selection with a live task list. A framed TUI for terminals and a minimal inline CLI for scripts.
+Detects your distribution and package manager, starts from a preset or a fully custom selection, and can set up your shell, prompt, desktop session and dotfiles. Then it installs what you picked while showing each task as it runs. There is a framed TUI for normal terminals and a minimal inline CLI for scripts.
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=for-the-badge&logo=go)](https://go.dev/)
 [![Linux](https://img.shields.io/badge/Linux-x86__64%20%7C%20arm64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://kernel.org/)
@@ -28,11 +28,11 @@ Detects your distribution and package manager, starts from a preset (or a fully 
 
 ## Why init?
 
-A fresh Linux install is a good moment to set up the machine, not to hunt through wikis for package names. `init` turns that into one short pass:
+After a fresh Linux install you have a working system and a long list of things to add. `init` keeps that in one pass instead of a pile of wiki tabs:
 
-| Detect, don't guess | One list, every source | Safe to try | Easy to extend |
+| Detection | One list | Safe to try | Easy to extend |
 | :--- | :--- | :--- | :--- |
-| Reads `os-release` and finds the real package manager, with a manual fallback when detection fails. | First-party packages, GitHub releases, install scripts, AppImages and AUR tools live in the same review list. | `--dry-run` prints every command first; archives are checked against path traversal and installs are logged. | Catalogs are embedded JSON. Add an app without touching Go, or drop an override in `~/.config/init/catalog/`. |
+| Reads `os-release` and finds the real package manager, with a manual fallback when detection fails. | First-party packages, GitHub releases, install scripts, AppImages and AUR tools appear in the same review list. | `--dry-run` prints every command first. Archives are checked against path traversal, and every install is logged. | Catalogs are embedded JSON. Add an app without touching Go, or drop an override in `~/.config/init/catalog/`. |
 
 ---
 
@@ -42,31 +42,31 @@ A fresh Linux install is a good moment to set up the machine, not to hunt throug
   <tr>
     <td width="50%" valign="top">
       <strong>Two interfaces</strong><br />
-      A framed full-screen TUI for a normal terminal and a minimal inline CLI for scripts, pipes and remote sessions.
+      A framed full-screen TUI for a normal terminal, and a minimal inline CLI for scripts, pipes and remote sessions.
     </td>
     <td width="50%" valign="top">
-      <strong>Honest detection</strong><br />
-      Distribution, family and package manager detection, a confirmation step, and a manual picker when nothing matches.
+      <strong>Detection you can check</strong><br />
+      Distribution, family and package manager are detected, confirmed, and can be corrected by hand when nothing matches.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>Useful catalogs</strong><br />
-      Native packages mapped per package manager, plus third-party apps installed from their upstream release, installer or distro package. Categories cover development, AI, editors, media, gaming, security, OSINT and more; press <code>?</code> for the legend. Names share a fixed 12-cell column, scrolling with soft fades when they overflow.
+      <strong>Catalogs that cover real sources</strong><br />
+      Native packages mapped per package manager, plus third-party apps installed from an upstream release, an installer or a distro package. Categories include development, AI, editors, media, gaming, security and OSINT; press <code>?</code> for the legend. Names share a fixed 12-cell column and scroll with soft fades when they overflow.
     </td>
     <td width="50%" valign="top">
       <strong>Live install view</strong><br />
-      Dependencies, shell setup, repositories, package refreshes, session, dotfiles and app installs run in order, with a spinner, per-task status, and retry or skip when something fails. The optional shell step installs fish, zsh, bash or PowerShell, adds a prompt framework and theme, and sets the default. The completion screen summarises what was installed and lets you add more before quitting.
+      Dependencies, shell setup, repositories, package refreshes, session, dotfiles and app installs run in order, with a spinner, per-task status, and retry or skip when something fails. The optional shell step installs fish, zsh, bash or PowerShell, adds a prompt framework and theme, and sets the default. The completion screen summarises the run and lets you add more before quitting.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>Presets, not a workflow</strong><br />
-      A preset grid right after detection preselects apps, shell, prompt, session and dotfiles. Presets that do not fit this machine stay visible but dimmed with the reason. Custom is one key away, and nothing a preset chooses is locked.
+      <strong>Presets</strong><br />
+      A preset grid right after detection preselects apps, shell, prompt, session and dotfiles. Presets that do not fit this machine stay visible but dimmed, with the reason. Custom is one key away, and nothing a preset chooses is locked.
     </td>
     <td width="50%" valign="top">
-      <strong>Content you can change</strong><br />
-      Catalogs, presets, session data and dotfiles can come from a content bank (a checksummed tarball) instead of the binary. The official bank is pinned per machine, user banks stack on top, and a bank that cannot be fetched is a warning, never a dead end. It all works offline from the embedded copy.
+      <strong>Content that can change</strong><br />
+      Catalogs, presets, session data and dotfiles can come from a content bank (a checksummed tarball) instead of the binary. The official bank is pinned, user banks stack on top, and a bank that cannot be fetched is a warning rather than a failure. Everything still works offline from the embedded copy.
     </td>
   </tr>
 </table>
@@ -119,9 +119,9 @@ Set `NO_COLOR=1` for plain text.
 
 ## Documentation
 
-- [TECHNICAL.md](TECHNICAL.md) — requirements, build and cross-compile, keys, configuration, catalog format and install methods.
-- [DECISIONS.md](DECISIONS.md) — the design contract: every decision and the milestone it belongs to.
-- [examples/config.json](examples/config.json) — annotated-by-example configuration file.
+- [TECHNICAL.md](TECHNICAL.md): requirements, build and cross-compile, keys, configuration, catalog format and install methods.
+- [DECISIONS.md](DECISIONS.md): the design contract, with every decision and the milestone it belongs to.
+- [examples/config.json](examples/config.json): an annotated configuration file.
 
 <div align="center">
 

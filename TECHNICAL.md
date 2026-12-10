@@ -49,7 +49,7 @@ go build -ldflags "-X main.version=1.0.0" -o init ./cmd/init
 10. Review
 11. Install and completion
 
-A preset only preselects: every choice it makes stays visible and editable on
+A preset only preselects. Every choice it makes stays visible and editable on
 the screens that follow. Presets that do not apply to this machine stay in the
 grid, dimmed, with the reason under the name.
 
@@ -93,8 +93,8 @@ Mouse clicks activate buttons and rows; the wheel scrolls lists.
 Lists show at most 15 rows. When there are more, the last three rows fade and
 the selector stays five rows above the bottom edge while scrolling. `✔` marks a
 finished task, `○` a pending one, and a spinner the running one. The selected
-row is drawn inverted — the highlight colour becomes the background and the
-canvas becomes the text — so it stays readable at a glance.
+row is drawn inverted: the highlight colour becomes the background and the
+canvas becomes the text, so it stays readable at a glance.
 
 Apps are grouped under a category header and every app name takes its category
 colour, so a colour always means the same thing. The software lists give every
@@ -157,13 +157,18 @@ defaults.
 
 ## Content bank
 
-`init` works without a bank. A bank is an overlay: `bank.json` at its root lists every file with a sha256, and `init` verifies those checksums before using anything. Content is merged in a fixed order, lowest to highest precedence:
+`init` works without a bank. A bank is an overlay: `bank.json` at its root lists
+every file with a sha256, and `init` verifies those checksums before using
+anything. Content is merged in a fixed order, lowest to highest precedence:
 
 ```text
 embedded  <  official bank  <  user banks  <  ~/.config/init/
 ```
 
-The official bank is pinned: the ref comes from the binary, so content changes only when `init` is upgraded. An override in `~/.config/init/bank.json` (or a bank entry in the config) keeps a machine on another ref. A bank that cannot be fetched is a warning and the rest still loads; a cached copy is used when offline.
+The official bank is pinned. Its ref comes from the binary, so content changes
+only when `init` is upgraded. An override in `~/.config/init/bank.json`, or a
+bank entry in the config, keeps a machine on another ref. A bank that cannot be
+fetched is a warning and the rest still loads. Offline, a cached copy is used.
 
 ```text
 bank.json
@@ -173,34 +178,47 @@ session/session.json
 dotfiles/{shared,shell/<shell>/<prompt>,session/<de>,platform/<kind>,extra/<name>}
 ```
 
-Two banks that define the same app with different install recipes are reported as a conflict: the higher bank wins and the clash is shown, never silent. The `bank.json` checksums are the authenticity check for now; there is no signing yet.
+When two banks define the same app with different install recipes, the result is
+reported as a conflict: the higher bank wins and the clash is printed. The
+`bank.json` checksums are the authenticity check for now. There is no signing
+yet.
 
-`banktool` maintains a bank: `banktool manifest -dir DIR -version REF` writes the manifest, `banktool lint -dir DIR` validates the content, and `banktool import-arco` imports Arch-only packages from the old Arch catalog after checking them against the Arch repositories and the AUR.
+`banktool` maintains a bank. `banktool manifest -dir DIR -version REF` writes the
+manifest, `banktool lint -dir DIR` validates the content, and
+`banktool import-arco` imports Arch-only packages from the old Arch catalog
+after checking them against the Arch repositories and the AUR.
 
 ## Presets, sessions and dotfiles
 
-A preset (`presets/*.json`) is data: catalog ids, shell, prompt, theme, session and extra dotfile bundles, with optional `families` and `platforms` gates. A preset only preselects; every choice stays editable afterwards.
+A preset (`presets/*.json`) is data: catalog ids, shell, prompt, theme, session
+and extra dotfile bundles, with optional `families` and `platforms` gates. It
+only preselects. Every choice stays editable afterwards.
 
-Session data (`session/session.json`, or the older `de-wm.json` plus `display-managers.json`) names the package per distro, family or package manager. Lookup tries the distro, then its family, then the package manager. Sessions are offered on desktop and laptop machines only.
+Session data (`session/session.json`, or the older `de-wm.json` plus
+`display-managers.json`) names the package per distro, family or package
+manager. Lookup tries the distro, then its family, then the package manager.
+Sessions are offered on desktop and laptop machines only.
 
-Dotfiles are layered, and later layers win:
+Dotfiles are layered and later layers win:
 
 ```text
 shared -> shell -> prompt -> session -> platform -> extra
 ```
 
-Each file is backed up (timestamped, under `~/.local/state/init/backup/`) and symlinked into the home directory. A link that already points at the source is left alone, so re-running is a no-op.
+Each file is backed up to a timestamped directory under
+`~/.local/state/init/backup/` and symlinked into the home directory. A link that
+already points at the source is left alone, so re-running is a no-op.
 
 ## Catalogs
 
 The built-in lists live in `internal/catalog/data/` and are compiled into the
 binary:
 
-- `native.json` — packages from the distribution's own repositories.
-- `thirdparty.json` — upstream installers, GitHub releases, AppImages, distro
+- `native.json`: packages from the distribution's own repositories.
+- `thirdparty.json`: upstream installers, GitHub releases, AppImages, distro
   packages and AUR.
-- `repos.json` — repositories a native package may need first.
-- `shells.json` — shells and prompt frameworks for the optional shell step.
+- `repos.json`: repositories a native package may need first.
+- `shells.json`: shells and prompt frameworks for the optional shell step.
 
 To extend a catalog without rebuilding, copy a file to
 `~/.config/init/catalog/` with the same name. Entries are appended after the
