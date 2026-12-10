@@ -15,10 +15,13 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"init/internal/bank"
 	"init/internal/catalog"
 	"init/internal/config"
 	"init/internal/detect"
 	"init/internal/installer"
+	"init/internal/preset"
+	"init/internal/session"
 	"init/internal/theme"
 	"init/internal/ui"
 )
@@ -31,6 +34,8 @@ const (
 	screenPlatform
 	screenDetect
 	screenConfirm
+	screenPreset
+	screenSession
 	screenDistro
 	screenPM
 	screenDeps
@@ -121,6 +126,28 @@ type Model struct {
 	installDeps  bool
 	installError string
 
+	// Content that comes from a bank rather than the binary. Presets, session
+	// data and dotfiles are optional; the flow still works without them.
+	presets       []preset.Preset
+	presetCursor  int
+	presetID      string
+	presetMatched []bool
+	presetReasons []string
+	dotfileExtra  []string
+
+	sessions     session.Set
+	sessionIDs   []string
+	sessionRows  []ui.ListItem
+	sessionList  ui.ListState
+	sessionID    string
+	dmOptions    []session.Manager
+	dmID         string
+	dotfilesRoot string
+
+	bankRef       string
+	bankWarnings  []string
+	bankConflicts []bank.Conflict
+
 	engine     *installer.Engine
 	tasks      []task
 	taskIndex  int
@@ -134,7 +161,14 @@ type Model struct {
 	logPath string
 
 	pendingInstall bool
+
+	// exitCode is what the process returns: a run with failed tasks exits
+	// non-zero so scripts and CI can tell.
+	exitCode int
 }
+
+// ExitCode is the process status for this run.
+func (m *Model) ExitCode() int { return m.exitCode }
 
 // New builds the application.
 func New(cfg config.Config, cat catalog.Catalog, dryRun bool, version string) *Model {
@@ -159,6 +193,7 @@ func New(cfg config.Config, cat catalog.Catalog, dryRun bool, version string) *M
 	if i := strings.LastIndexAny(name, `\/`); i >= 0 {
 		name = name[i+1:]
 	}
+	presets, _ := preset.Load()
 	return &Model{
 		cfg:       cfg,
 		pal:       theme.New(mode),
@@ -172,7 +207,81 @@ func New(cfg config.Config, cat catalog.Catalog, dryRun bool, version string) *M
 		nativeSel: map[string]bool{},
 		thirdSel:  map[string]bool{},
 		shellSel:  map[string]bool{},
+		presets:   presets,
+		sessions:  session.Default(),
 	}
+}
+
+// Content is the optional data a bank contributes to a run. Everything here is
+// an overlay: empty fields fall back to embedded behaviour.
+type Content struct {
+	Presets  []preset.Preset
+	Sessions session.Set
+	// Dotfiles is the root directory that contains shared/, shell/ and the
+	// other dotfile layers.
+	Dotfiles string
+	// Preset selects a preset before the interface starts, for the CLI and for
+	// scripted runs.
+	Preset string
+	// BankRef names the content version in use.
+	BankRef   string
+	Warnings  []string
+	Conflicts []bank.Conflict
+}
+
+// SetContent installs bank-provided data and any pre-selected preset.
+func (m *Model) SetContent(c Content) {
+	if len(c.Presets) > 0 {
+		m.presets = c.Presets
+	}
+	if len(c.Sessions.Sessions) > 0 || len(c.Sessions.Managers) > 0 {
+		m.sessions = c.Sessions
+	}
+	m.dotfilesRoot = c.Dotfiles
+	m.presetID = c.Preset
+	m.bankRef = c.BankRef
+	m.bankWarnings = append(m.bankWarnings, c.Warnings...)
+	m.bankConflicts = append(m.bankConflicts, c.Conflicts...)
+}
+
+// target is the machine catalog methods are resolved for.
+func (m *Model) target() catalog.Target {
+	return catalog.Target{PM: m.info.PM.ID, Distro: m.info.Distro.ID, Family: m.info.Distro.Family}
+}
+
+// appAvailable reports whether an app can be installed here, including the
+// platform gate (some apps make no sense on a server).
+func (m *Model) appAvailable(a catalog.ThirdParty) bool {
+	return a.Available(m.target()) && a.SupportsPlatform(m.info.Platform)
+}
+
+// persistProfile saves what was detected and chosen. Detection stays
+// authoritative: the profile only shortens the next run.
+func (m *Model) persistProfile() {
+	p := config.LoadProfile()
+	if m.info.Distro.ID != "" {
+		p.Distro = m.info.Distro.ID
+	}
+	if m.info.Distro.Family != "" {
+		p.Family = m.info.Distro.Family
+	}
+	if m.info.PM.ID != "" {
+		p.PM = m.info.PM.ID
+	}
+	if m.info.Platform != "" {
+		p.Platform = m.info.Platform
+	}
+	if m.presetID != "" {
+		p.Preset = m.presetID
+	}
+	if s, ok := m.defaultShell(); ok {
+		p.Shell = s.ID
+	}
+	if pr, ok := m.chosenPrompt(); ok {
+		p.Prompt = pr.ID
+	}
+	p.Session = m.sessionID
+	_ = p.Save()
 }
 
 // Close releases the log file.
@@ -229,6 +338,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.info = msg.info
 		m.detected = true
 		m.detectFail = nil
+		m.persistProfile()
 		if m.screen == screenDetect {
 			return m, m.afterDetect()
 		}
@@ -250,6 +360,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.installError = "sudo authentication failed: " + msg.err.Error()
 			m.failed = true
 			m.finished = true
+			m.exitCode = 1
 			return m, nil
 		}
 		return m, m.beginTasks()
@@ -280,6 +391,10 @@ func (m *Model) updateKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// Waiting on detection; nothing to do.
 	case screenConfirm:
 		return m.keysConfirm(key)
+	case screenPreset:
+		return m.keysPreset(key)
+	case screenSession:
+		return m.keysSession(key)
 	case screenDistro:
 		return m.keysList(key, &m.distroState, len(detect.Options), func() tea.Cmd {
 			m.info.Distro = detect.Options[m.distroState.Cursor].Distro
@@ -290,7 +405,7 @@ func (m *Model) updateKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.keysList(key, &m.pmState, len(m.pmOptions), func() tea.Cmd {
 			m.info.PM = m.pmOptions[m.pmState.Cursor]
 			m.info.Distro.Family = catalog.FamilyOfPM(m.info.PM.ID)
-			return m.enterDeps()
+			return m.enterPreset()
 		})
 	case screenDeps:
 		// Waiting on the check.
@@ -317,6 +432,10 @@ func (m *Model) updateKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case "m", "e":
 			return m, m.enterNative()
+		case "r":
+			if m.exitCode != 0 {
+				return m, m.retryTask()
+			}
 		}
 	}
 	return m, nil
@@ -453,7 +572,7 @@ func (m *Model) confirmYes() tea.Cmd {
 	if m.info.PM.ID == "" {
 		return m.enterPM()
 	}
-	return m.enterDeps()
+	return m.enterPreset()
 }
 
 func (m *Model) confirmNo() tea.Cmd {
@@ -551,27 +670,28 @@ func (m *Model) enterShellPrompt() tea.Cmd {
 	m.promptOptions = nil
 	m.promptCursor = 0
 	m.promptID = ""
-	first := ""
-	for _, s := range m.selectedShells() {
-		first = s.ID
-		break
-	}
-	if first != "" {
-		for _, p := range m.cat.Prompts {
-			for _, s := range m.selectedShells() {
-				if p.SupportsShell(s.ID) {
-					m.promptOptions = append(m.promptOptions, p)
-					break
-				}
-			}
-		}
-	}
+	m.promptOptions = m.promptsForSelection()
 	if len(m.promptOptions) == 0 {
 		return m.enterNative()
 	}
 	m.screen = screenShellPrompt
 	m.focus = 0
 	return nil
+}
+
+// promptsForSelection lists the prompt frameworks that work with the selected
+// shells.
+func (m *Model) promptsForSelection() []catalog.Prompt {
+	var out []catalog.Prompt
+	for _, p := range m.cat.Prompts {
+		for _, s := range m.selectedShells() {
+			if p.SupportsShell(s.ID) {
+				out = append(out, p)
+				break
+			}
+		}
+	}
+	return out
 }
 
 func (m *Model) enterShellTheme() tea.Cmd {
@@ -757,7 +877,7 @@ func (m *Model) enterNative() tea.Cmd {
 }
 
 func (m *Model) enterThird() tea.Cmd {
-	m.third = m.cat.ThirdPartySorted()
+	m.third = m.cat.ThirdPartyFor(m.target())
 	m.thirdRows = m.buildThirdRows()
 	m.screen = screenThird
 	m.focus = 0
@@ -881,7 +1001,7 @@ func (m *Model) keysThird(key string) (tea.Model, tea.Cmd) {
 		ui.JumpSelectable(&m.thirdList, rows, ui.LastSelectable(rows), visible)
 	case " ":
 		if m.focus == 0 {
-			if i := m.thirdAppAt(m.thirdList.Cursor); i >= 0 && m.third[i].Available(m.info.PM.ID) {
+			if i := m.thirdAppAt(m.thirdList.Cursor); i >= 0 && m.appAvailable(m.third[i]) {
 				id := m.third[i].ID
 				m.thirdSel[id] = !m.thirdSel[id]
 			}
@@ -1022,16 +1142,17 @@ func (m *Model) handleTaskDone(msg taskDoneMsg) (tea.Model, tea.Cmd) {
 	}
 	t := &m.tasks[msg.index]
 	if msg.err != nil {
+		// Failures are collected, not fatal: the rest of the run continues and
+		// the summary at the end groups what went wrong. One broken download
+		// should not cost the user every other package.
 		t.status = ui.TaskFailed
 		t.detail = msg.err.Error()
 		m.failed = true
-		m.installing = false
 		m.installError = msg.err.Error()
-		return m, nil
+		return m, m.advance(msg.index)
 	}
 	t.status = ui.TaskDone
 	t.progress = 1
-	m.failed = false
 	return m, m.advance(msg.index)
 }
 
@@ -1039,7 +1160,7 @@ func (m *Model) handleTaskDone(msg taskDoneMsg) (tea.Model, tea.Cmd) {
 // already chose to skip. When none remain the run is complete.
 func (m *Model) advance(from int) tea.Cmd {
 	for next := from + 1; next < len(m.tasks); next++ {
-		if m.tasks[next].status == ui.TaskSkipped {
+		if m.tasks[next].status == ui.TaskSkipped || m.tasks[next].status == ui.TaskDone {
 			continue
 		}
 		m.tasks[next].status = ui.TaskRunning
@@ -1049,6 +1170,14 @@ func (m *Model) advance(from int) tea.Cmd {
 	m.installing = false
 	m.finished = true
 	m.screen = screenDone
+	m.exitCode = 0
+	for _, t := range m.tasks {
+		if t.status == ui.TaskFailed {
+			m.exitCode = 1
+			break
+		}
+	}
+	m.persistProfile()
 	return nil
 }
 
@@ -1069,6 +1198,7 @@ func (m *Model) startInstall() tea.Cmd {
 	m.failed = false
 	m.finished = false
 	m.installError = ""
+	m.exitCode = 0
 	m.installDeps = m.installDeps && len(m.missing) > 0
 	m.buildTasks()
 	if len(m.tasks) == 0 {
@@ -1077,7 +1207,7 @@ func (m *Model) startInstall() tea.Cmd {
 		return nil
 	}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
-	m.engine = installer.New(m.info.PM, m.info.Distro.Family)
+	m.engine = installer.New(m.info.PM, m.info.Distro)
 	m.engine.DryRun = m.dryRun
 	m.openLog()
 	if m.engine.Sudo && !m.dryRun && !m.sudoValid() {
@@ -1091,6 +1221,11 @@ func (m *Model) startInstall() tea.Cmd {
 
 func (m *Model) beginTasks() tea.Cmd {
 	m.pendingInstall = false
+	// One authentication lasts the whole run: the engine refreshes the sudo
+	// timestamp in the background instead of prompting per command.
+	if m.engine != nil && m.engine.Sudo && !m.dryRun && !detect.IsRoot() {
+		m.engine.KeepAlive(m.ctx)
+	}
 	for i := range m.tasks {
 		m.tasks[i].status = ui.TaskPending
 	}
@@ -1099,21 +1234,29 @@ func (m *Model) beginTasks() tea.Cmd {
 	return m.runTask(0)
 }
 
+// retryTask re-queues every failed task and runs them again. Successful tasks
+// are left alone, so a retry is cheap and idempotent.
 func (m *Model) retryTask() tea.Cmd {
+	retried := false
 	for i := range m.tasks {
 		if m.tasks[i].status == ui.TaskFailed {
-			m.tasks[i].status = ui.TaskRunning
+			m.tasks[i].status = ui.TaskPending
 			m.tasks[i].detail = ""
-			m.failed = false
-			m.installError = ""
-			m.installing = true
-			if m.ctx == nil {
-				m.ctx, m.cancel = context.WithCancel(context.Background())
-			}
-			return m.runTask(i)
+			retried = true
 		}
 	}
-	return nil
+	if !retried {
+		return nil
+	}
+	m.failed = false
+	m.installError = ""
+	m.installing = true
+	m.finished = false
+	if m.ctx == nil {
+		m.ctx, m.cancel = context.WithCancel(context.Background())
+	}
+	m.screen = screenInstall
+	return m.advance(-1)
 }
 
 // skipTask marks the failed task skipped and continues with the rest of the
@@ -1142,7 +1285,7 @@ func (m *Model) sudoValid() bool {
 func (m *Model) openLog() {
 	path := m.cfg.LogFile
 	if path == "" {
-		path = config.LogPath()
+		path = config.RunLogPath(time.Now())
 	}
 	path = detect.ExpandPath(path)
 	if path == "" {
@@ -1158,6 +1301,7 @@ func (m *Model) openLog() {
 	m.log = f
 	m.logPath = path
 	m.engine.Out = io.Writer(f)
+	config.PruneLogs(10)
 }
 
 // choiceLabels used by the review and footer.

@@ -32,6 +32,7 @@ import (
 // Engine installs packages and applications.
 type Engine struct {
 	PM     detect.PackageManager
+	Distro detect.Distro
 	Family string
 	DryRun bool
 	Sudo   bool
@@ -45,15 +46,47 @@ type Engine struct {
 	logBuf []string
 }
 
-// New builds an engine for a package manager.
-func New(pm detect.PackageManager, family string) *Engine {
+// New builds an engine for a distribution.
+func New(pm detect.PackageManager, distro detect.Distro) *Engine {
+	family := distro.Family
+	if family == "" {
+		family = catalog.FamilyOfPM(pm.ID)
+	}
 	return &Engine{
 		PM:      pm,
+		Distro:  distro,
 		Family:  family,
 		Sudo:    detect.HasSudo(),
 		HTTP:    &http.Client{Timeout: 90 * time.Second},
 		APIBase: "https://api.github.com",
 	}
+}
+
+// Target is the machine the engine installs for, used to pick a method from
+// the catalog.
+func (e *Engine) Target() catalog.Target {
+	return catalog.Target{PM: e.PM.ID, Distro: e.Distro.ID, Family: e.Family}
+}
+
+// KeepAlive refreshes the sudo timestamp while a run is in progress. init asks
+// for the password once, at review time; every later privileged command finds a
+// valid timestamp instead of prompting again.
+func (e *Engine) KeepAlive(ctx context.Context) {
+	if !e.Sudo || detect.IsRoot() || ctx == nil {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(2 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				_ = exec.Command("sudo", "-n", "-v").Run()
+			}
+		}
+	}()
 }
 
 // LastOutput returns the most recent line a command printed, for the UI.
@@ -242,7 +275,7 @@ func (e *Engine) tail() string {
 
 // InstallThirdParty installs an application using its declared method.
 func (e *Engine) InstallThirdParty(ctx context.Context, app catalog.ThirdParty) error {
-	m := app.Method(e.PM.ID)
+	m := app.Method(e.Target())
 	if m == nil {
 		return fmt.Errorf("%s is not available for %s", app.Name, e.PM.Name)
 	}
@@ -253,6 +286,10 @@ func (e *Engine) InstallThirdParty(ctx context.Context, app catalog.ThirdParty) 
 		return e.installRelease(ctx, app, *m)
 	case "binary", "appimage":
 		return e.installFile(ctx, app, *m)
+	case "pm":
+		return e.InstallPackages(ctx, m.Package)
+	case "flatpak":
+		return e.installFlatpak(ctx, app, *m)
 	case "package":
 		return e.installPackage(ctx, app, *m)
 	case "command":
@@ -311,6 +348,24 @@ func (e *Engine) installCommands(ctx context.Context, app catalog.ThirdParty, m 
 		}
 	}
 	return nil
+}
+
+// installFlatpak delegates a desktop app to Flathub. flatpak is installed with
+// the distribution's manager first so a fresh machine has it.
+func (e *Engine) installFlatpak(ctx context.Context, app catalog.ThirdParty, m catalog.Install) error {
+	if _, err := exec.LookPath("flatpak"); err != nil {
+		if e.PM.ID == "" {
+			return fmt.Errorf("%s needs flatpak, which is not installed", app.Name)
+		}
+		pkg := "flatpak"
+		if err := e.InstallPackages(ctx, pkg); err != nil {
+			return fmt.Errorf("%s: installing flatpak: %w", app.Name, err)
+		}
+	}
+	if err := e.Shell(ctx, "flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo", false); err != nil {
+		return fmt.Errorf("%s: adding flathub: %w", app.Name, err)
+	}
+	return e.Run(ctx, "flatpak", []string{"install", "-y", "flathub", m.Package}, false)
 }
 
 func (e *Engine) installRelease(ctx context.Context, app catalog.ThirdParty, m catalog.Install) error {
@@ -478,12 +533,12 @@ func (e *Engine) installAUR(ctx context.Context, app catalog.ThirdParty, m catal
 		return fmt.Errorf("AUR packages require Arch Linux")
 	}
 	if e.DryRun {
-		e.printf("[dry-run] AUR install %s", m.AURPackage)
+		e.printf("[dry-run] AUR install %s", m.Package)
 		return nil
 	}
 	for _, helper := range []string{"yay", "paru"} {
 		if _, err := exec.LookPath(helper); err == nil {
-			return e.Run(ctx, helper, []string{"-S", "--noconfirm", m.AURPackage}, false)
+			return e.Run(ctx, helper, []string{"-S", "--noconfirm", m.Package}, false)
 		}
 	}
 	return fmt.Errorf("AUR needs yay or paru; install one and re-run init")

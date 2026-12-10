@@ -17,6 +17,7 @@ import (
 	"init/internal/app"
 	"init/internal/catalog"
 	"init/internal/config"
+	"init/internal/detect"
 	"init/internal/theme"
 )
 
@@ -36,12 +37,17 @@ func run(args []string) int {
 		cliMode     = fs.Bool("cli", false, "use the minimal inline interface")
 		miniMode    = fs.Bool("mini", false, "use the minimal inline interface (alias for --cli)")
 		tuiMode     = fs.Bool("tui", false, "use the framed full-screen interface")
+		noBank      = fs.Bool("no-bank", false, "ignore content banks and use the embedded data only")
 		dryRun      = fs.Bool("dry-run", false, "print commands instead of running them")
 		themeFlag   = fs.String("theme", "", "force the palette: dark or light")
 		configPath  = fs.String("config", "", "configuration file (default ~/.config/init/config.json)")
+		presetID    = fs.String("preset", "", "start with a preset (skip the preset screen)")
 		showVersion = fs.Bool("version", false, "print the version and exit")
 		listOnly    = fs.Bool("list", false, "print the catalogs and exit")
+		detectOnly  = fs.Bool("detect", false, "print detected system information and exit")
 	)
+	var bankDirs stringList
+	fs.Var(&bankDirs, "bank", "additional content bank directory (repeatable, later wins)")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -64,6 +70,14 @@ func run(args []string) int {
 	}
 	if *showVersion {
 		fmt.Printf("init %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+		return 0
+	}
+	if *detectOnly {
+		info := detect.Detect()
+		fmt.Printf("distro   %s (%s)\n", info.Distro.Pretty(), info.Distro.ID)
+		fmt.Printf("family   %s\n", info.Distro.Family)
+		fmt.Printf("package  %s (%s)\n", info.PM.Name, info.PM.ID)
+		fmt.Printf("platform %s\n", info.Platform)
 		return 0
 	}
 	if *cliMode && *tuiMode {
@@ -96,7 +110,11 @@ func run(args []string) int {
 		cfg.Mode = defaultMode()
 	}
 
-	cat, err := catalog.Load(catalog.DefaultDir())
+	// Content comes from the bank chain, then the user's directory, then the
+	// embedded data. A bank that cannot be fetched is a warning, not a stop.
+	res, content := loadContent(cfg, bankDirs, *noBank, *presetID)
+
+	cat, err := catalog.Load(catalogDirs(res)...)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "init: loading catalogs: %v\n", err)
 		return 1
@@ -110,7 +128,15 @@ func run(args []string) int {
 		theme.DisableColor()
 	}
 
+	// In the inline interface stderr is visible, so warnings and bank conflicts
+	// are printed before the run. The framed interface shows them on the preset
+	// screen instead of scrolling past.
+	if cfg.Minimal() {
+		printContentWarnings(content)
+	}
+
 	model := app.New(cfg, cat, *dryRun, version)
+	model.SetContent(content)
 	defer model.Close()
 
 	zone.NewGlobal()
@@ -122,7 +148,7 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "init: %v\n", err)
 		return 1
 	}
-	return 0
+	return model.ExitCode()
 }
 
 // defaultMode picks the framed interface on a terminal and the minimal one when
@@ -155,7 +181,11 @@ Flags:
   --dry-run        print commands instead of running them
   --theme MODE     dark, light or auto
   --config PATH    configuration file
+  --preset ID      start from a preset instead of the preset grid
+  --bank DIR       add a content bank directory (repeatable)
+  --no-bank        ignore content banks, use embedded data only
   --list           print the catalogs and exit
+  --detect         print detected distro, package manager and platform, then exit
   --version        print the version and exit
   -h, --help       show this help
 

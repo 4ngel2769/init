@@ -38,7 +38,7 @@ func TestLatestAssetMatchesCaseInsensitively(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := New(pmStub(), "debian")
+	e := New(pmStub(), detect.Distro{ID: "debian", Family: "debian"})
 	e.APIBase = srv.URL
 	got, err := e.latestAsset(context.Background(), "o/r", "linux_amd64")
 	if err != nil {
@@ -59,7 +59,7 @@ func TestLatestAssetPrefersInstallableOverChecksum(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := New(pmStub(), "debian")
+	e := New(pmStub(), detect.Distro{ID: "debian", Family: "debian"})
 	e.APIBase = srv.URL
 	got, err := e.latestAsset(context.Background(), "o/r", "linux.tar.gz")
 	if err != nil {
@@ -77,7 +77,7 @@ func TestInstallPackageArchive(t *testing.T) {
 	srv := httptest.NewServer(http.FileServer(http.Dir(dir)))
 	defer srv.Close()
 
-	e := New(pmStub(), "debian")
+	e := New(pmStub(), detect.Distro{ID: "debian", Family: "debian"})
 	dest := t.TempDir()
 	app := catalog.ThirdParty{ID: "x", Name: "x"}
 	m := catalog.Install{Type: "package", URL: srv.URL + "/tool.tar.gz", Binary: "tool", Dest: dest}
@@ -100,7 +100,7 @@ func TestLatestAssetErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := New(pmStub(), "debian")
+	e := New(pmStub(), detect.Distro{ID: "debian", Family: "debian"})
 	e.APIBase = srv.URL
 	if _, err := e.latestAsset(context.Background(), "o/r", "darwin"); err == nil {
 		t.Fatal("no matching asset should be an error")
@@ -244,7 +244,7 @@ func TestInstallBinaryAsCopiesAndDryRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	e := New(pmStub(), "debian")
+	e := New(pmStub(), detect.Distro{ID: "debian", Family: "debian"})
 	dest := t.TempDir()
 	got, err := e.installBinaryAs(src, dest, "tool")
 	if err != nil {

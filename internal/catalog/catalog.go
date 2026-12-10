@@ -24,6 +24,9 @@ var nativeJSON []byte
 //go:embed data/thirdparty.json
 var thirdPartyJSON []byte
 
+//go:embed data/arco.json
+var arcoJSON []byte
+
 //go:embed data/repos.json
 var reposJSON []byte
 
@@ -61,7 +64,7 @@ type Repo struct {
 
 // Install is one way to install a third-party application.
 type Install struct {
-	Type string `json:"type"` // release, script, binary, appimage, package, aur, git, command
+	Type string `json:"type"` // release, script, binary, appimage, package, pm, aur, git, command
 
 	Repo     string   `json:"repo"` // owner/name for release and git
 	URL      string   `json:"url"`  // script, binary, appimage, package, or clone URL
@@ -76,9 +79,9 @@ type Install struct {
 	Format   string   `json:"format"` // package type: deb, rpm, apk, appimage, archive, binary
 	Script   string   `json:"script"` // optional post-download command for release
 
-	AURPackage string   `json:"package"`  // aur package name
-	Build      []string `json:"build"`    // git method: commands run inside the clone
-	Commands   []string `json:"commands"` // command method: shell lines to run
+	Package  string   `json:"package"`  // package name for pm and aur installs
+	Build    []string `json:"build"`    // git method: commands run inside the clone
+	Commands []string `json:"commands"` // command method: shell lines to run
 }
 
 // FileURL picks the architecture-specific download URL when one is set.
@@ -94,28 +97,80 @@ func (m Install) FileURL(arch string) string {
 
 // ThirdParty is an application installed outside the distribution channels.
 type ThirdParty struct {
-	ID       string              `json:"id"`
-	Name     string              `json:"name"`
-	Desc     string              `json:"desc"`
-	Category string              `json:"category"`
-	URL      string              `json:"url"`
-	Install  *Install            `json:"install"`
-	ByPM     map[string]*Install `json:"by_pm"`
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	Desc        string              `json:"desc"`
+	Category    string              `json:"category"`
+	URL         string              `json:"url"`
+	Platforms   []string            `json:"platforms,omitempty"`    // server, desktop, laptop
+	RequiresGPU bool                `json:"requires_gpu,omitempty"` // needs a discrete GPU
+	Note        string              `json:"note,omitempty"`         // shown in the warning colour
+	Install     *Install            `json:"install"`
+	ByPM        map[string]*Install `json:"by_pm"`
+	ByDistro    map[string]*Install `json:"by_distro"`
 }
 
-// Method returns the install method for a package manager. The per-manager
-// override wins so an app can use AUR on Arch and a release binary elsewhere.
-func (a ThirdParty) Method(pm string) *Install {
+// Target identifies the machine an install method is chosen for. Distro and
+// Family are the os-release id and the package family, so a bank can be
+// explicit about Ubuntu while still covering Manjaro through Arch.
+type Target struct {
+	PM     string
+	Distro string
+	Family string
+}
+
+// Method returns the install method for a target. Precedence is distro, then
+// family, then package manager, then the default method.
+func (a ThirdParty) Method(t Target) *Install {
+	if a.ByDistro != nil {
+		if m, ok := a.ByDistro[t.Distro]; ok && m != nil {
+			return m
+		}
+		if t.Family != t.Distro {
+			if m, ok := a.ByDistro[t.Family]; ok && m != nil {
+				return m
+			}
+		}
+	}
 	if a.ByPM != nil {
-		if m, ok := a.ByPM[pm]; ok && m != nil {
+		if m, ok := a.ByPM[t.PM]; ok && m != nil {
 			return m
 		}
 	}
 	return a.Install
 }
 
-// Available reports whether the app can be installed on this manager.
-func (a ThirdParty) Available(pm string) bool { return a.Method(pm) != nil }
+// Available reports whether the app can be installed for a target.
+func (a ThirdParty) Available(t Target) bool { return a.Method(t) != nil }
+
+// SupportsPlatform reports whether the app belongs on this kind of machine.
+// An empty list means everywhere.
+func (a ThirdParty) SupportsPlatform(platform string) bool {
+	if len(a.Platforms) == 0 || platform == "" {
+		return true
+	}
+	for _, p := range a.Platforms {
+		if p == platform {
+			return true
+		}
+	}
+	return false
+}
+
+// UnavailableNote explains why an app is dimmed. A note from the bank wins so
+// content can give a precise reason.
+func (a ThirdParty) UnavailableNote(t Target, platform string) string {
+	if a.Available(t) && a.SupportsPlatform(platform) {
+		return ""
+	}
+	if a.Note != "" {
+		return a.Note
+	}
+	if !a.SupportsPlatform(platform) {
+		return "not for " + platform + " machines"
+	}
+	return "not available for " + t.Family
+}
 
 // Shell is a login shell init can install and make the default.
 type Shell struct {
@@ -169,9 +224,58 @@ func (p Prompt) SupportsShell(shell string) bool {
 type Catalog struct {
 	Native     []NativeApp
 	ThirdParty []ThirdParty
-	Repos      map[string]Repo
-	Shells     []Shell
-	Prompts    []Prompt
+	// Extra holds packages that exist only on one distribution family. They
+	// are loaded but only offered when the machine matches, so a Debian user
+	// never sees 600 Arch packages.
+	Extra   []ThirdParty
+	Repos   map[string]Repo
+	Shells  []Shell
+	Prompts []Prompt
+}
+
+// ThirdPartyFor returns every app that can be offered on a target, including
+// the family extras when the machine is that family, grouped by category.
+func (c Catalog) ThirdPartyFor(t Target) []ThirdParty {
+	out := make([]ThirdParty, 0, len(c.ThirdParty)+len(c.Extra))
+	out = append(out, c.ThirdParty...)
+	if t.Family == "arch" {
+		// An extra that repeats an id already in the main list would show as a
+		// second row for the same app, so the main entry wins.
+		seen := make(map[string]bool, len(c.ThirdParty))
+		for _, a := range c.ThirdParty {
+			seen[a.ID] = true
+		}
+		for _, a := range c.Extra {
+			if !seen[a.ID] {
+				out = append(out, a)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		ci, cj := CategoryFor(out[i].Category), CategoryFor(out[j].Category)
+		if ci != cj {
+			return CategoryRank(ci) < CategoryRank(cj)
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out
+}
+
+// ExtraCount is how many family-only packages the bank carries.
+func (c Catalog) ExtraCount() int {
+	// Count only what ThirdPartyFor would actually add: an extra that repeats
+	// a main id is hidden behind the main entry on Arch too.
+	seen := make(map[string]bool, len(c.ThirdParty))
+	for _, a := range c.ThirdParty {
+		seen[a.ID] = true
+	}
+	n := 0
+	for _, a := range c.Extra {
+		if !seen[a.ID] {
+			n++
+		}
+	}
+	return n
 }
 
 // Repo returns a repository definition by id.
@@ -271,9 +375,11 @@ type shellFile struct {
 	Prompts []Prompt `json:"prompts"`
 }
 
-// Load parses the embedded catalogs and merges any user catalog directory.
-// extraDir may be empty.
-func Load(extraDir string) (Catalog, error) {
+// Load parses the embedded catalogs and merges catalog directories from
+// lowest to highest precedence. A bank entry with the same id replaces the
+// embedded one, so content can be corrected without a new binary. Empty
+// directory names are ignored.
+func Load(extraDirs ...string) (Catalog, error) {
 	var cat Catalog
 	cat.Repos = make(map[string]Repo)
 
@@ -296,44 +402,79 @@ func Load(extraDir string) (Catalog, error) {
 	if err := json.Unmarshal(shellsJSON, &sf); err != nil {
 		return cat, fmt.Errorf("shell catalog: %w", err)
 	}
+	var af thirdPartyFile
+	if err := json.Unmarshal(arcoJSON, &af); err != nil {
+		return cat, fmt.Errorf("arch-only catalog: %w", err)
+	}
 	cat.Native = nf.Apps
 	cat.ThirdParty = tf.Apps
+	cat.Extra = af.Apps
 	cat.Shells = sf.Shells
 	cat.Prompts = sf.Prompts
 
-	if extraDir != "" {
-		var extraNative nativeFile
-		err := cat.mergeFile(filepath.Join(extraDir, "native.json"), &extraNative)
-		if err != nil && !os.IsNotExist(err) {
-			return cat, fmt.Errorf("user native catalog: %w", err)
+	for _, dir := range extraDirs {
+		if dir == "" {
+			continue
 		}
-		cat.Native = append(cat.Native, extraNative.Apps...)
+		var extraNative nativeFile
+		err := cat.mergeFile(filepath.Join(dir, "native.json"), &extraNative)
+		if err != nil && !os.IsNotExist(err) {
+			return cat, fmt.Errorf("native catalog %s: %w", dir, err)
+		}
+		cat.Native = upsertBy(cat.Native, extraNative.Apps, func(a NativeApp) string { return a.ID })
 
 		var extraThird thirdPartyFile
-		err = cat.mergeFile(filepath.Join(extraDir, "thirdparty.json"), &extraThird)
+		err = cat.mergeFile(filepath.Join(dir, "thirdparty.json"), &extraThird)
 		if err != nil && !os.IsNotExist(err) {
-			return cat, fmt.Errorf("user third-party catalog: %w", err)
+			return cat, fmt.Errorf("third-party catalog %s: %w", dir, err)
 		}
-		cat.ThirdParty = append(cat.ThirdParty, extraThird.Apps...)
+		cat.ThirdParty = upsertBy(cat.ThirdParty, extraThird.Apps, func(a ThirdParty) string { return a.ID })
+
+		// arco.json holds packages that only exist on Arch-based systems.
+		var extraArco thirdPartyFile
+		err = cat.mergeFile(filepath.Join(dir, "arco.json"), &extraArco)
+		if err != nil && !os.IsNotExist(err) {
+			return cat, fmt.Errorf("arco catalog %s: %w", dir, err)
+		}
+		cat.Extra = upsertBy(cat.Extra, extraArco.Apps, func(a ThirdParty) string { return a.ID })
 
 		var extraRepos repoFile
-		err = cat.mergeFile(filepath.Join(extraDir, "repos.json"), &extraRepos)
+		err = cat.mergeFile(filepath.Join(dir, "repos.json"), &extraRepos)
 		if err != nil && !os.IsNotExist(err) {
-			return cat, fmt.Errorf("user repository catalog: %w", err)
+			return cat, fmt.Errorf("repository catalog %s: %w", dir, err)
 		}
 		for _, r := range extraRepos.Repos {
 			cat.Repos[r.ID] = r
 		}
 
 		var extraShells shellFile
-		err = cat.mergeFile(filepath.Join(extraDir, "shells.json"), &extraShells)
+		err = cat.mergeFile(filepath.Join(dir, "shells.json"), &extraShells)
 		if err != nil && !os.IsNotExist(err) {
-			return cat, fmt.Errorf("user shell catalog: %w", err)
+			return cat, fmt.Errorf("shell catalog %s: %w", dir, err)
 		}
-		cat.Shells = append(cat.Shells, extraShells.Shells...)
-		cat.Prompts = append(cat.Prompts, extraShells.Prompts...)
+		cat.Shells = upsertBy(cat.Shells, extraShells.Shells, func(s Shell) string { return s.ID })
+		cat.Prompts = upsertBy(cat.Prompts, extraShells.Prompts, func(p Prompt) string { return p.ID })
 	}
 	return cat, cat.Validate()
+}
+
+// upsertBy replaces entries with a matching key and appends the rest, keeping
+// the original order so the picker does not jump between runs.
+func upsertBy[T any](list, add []T, key func(T) string) []T {
+	index := make(map[string]int, len(list))
+	for i, v := range list {
+		index[key(v)] = i
+	}
+	for _, v := range add {
+		k := key(v)
+		if i, ok := index[k]; ok {
+			list[i] = v
+			continue
+		}
+		index[k] = len(list)
+		list = append(list, v)
+	}
+	return list
 }
 
 func (c Catalog) mergeFile(path string, into any) error {
@@ -384,6 +525,9 @@ func (c Catalog) Validate() error {
 		for _, m := range a.ByPM {
 			methods = append(methods, m)
 		}
+		for _, m := range a.ByDistro {
+			methods = append(methods, m)
+		}
 		nonNil := 0
 		for _, m := range methods {
 			if m == nil {
@@ -396,6 +540,25 @@ func (c Catalog) Validate() error {
 		}
 		if nonNil == 0 {
 			problems = append(problems, "third-party "+a.ID+": no install method")
+		}
+	}
+	// Extra entries may repeat a main id: the main entry wins when both are
+	// shown, and the Arch-only list is imported wholesale from an older catalog.
+	// Only duplicates inside Extra itself are a real mistake.
+	seenExtra := map[string]bool{}
+	for i, a := range c.Extra {
+		if a.ID == "" || a.Name == "" {
+			problems = append(problems, fmt.Sprintf("extra[%d]: id and name are required", i))
+		}
+		if seenExtra[a.ID] {
+			problems = append(problems, "duplicate extra id "+a.ID)
+		}
+		seenExtra[a.ID] = true
+		if !ValidCategory(a.Category) {
+			problems = append(problems, "extra "+a.ID+": unknown category "+a.Category)
+		}
+		if a.Install == nil && len(a.ByDistro) == 0 && len(a.ByPM) == 0 {
+			problems = append(problems, "extra "+a.ID+": no install method")
 		}
 	}
 	for id, r := range c.Repos {
@@ -460,8 +623,16 @@ func validateInstall(m Install) error {
 			return fmt.Errorf("command install needs at least one command")
 		}
 	case "aur":
-		if m.AURPackage == "" {
+		if m.Package == "" {
 			return fmt.Errorf("aur install needs a package")
+		}
+	case "pm":
+		if m.Package == "" {
+			return fmt.Errorf("pm install needs a package")
+		}
+	case "flatpak":
+		if m.Package == "" {
+			return fmt.Errorf("flatpak install needs a package")
 		}
 	case "git":
 		if m.URL == "" && m.Repo == "" {

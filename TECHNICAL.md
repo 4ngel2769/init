@@ -40,18 +40,27 @@ go build -ldflags "-X main.version=1.0.0" -o init ./cmd/init
 2. Machine kind: server, desktop or laptop
 3. Distribution and package manager detection
 4. Confirmation, or a manual distribution/package-manager picker
-5. Dependency check, with an offer to install anything missing
-6. Optional shell setup: install fish, zsh, bash or PowerShell, add
+5. Preset grid (or Custom), then an optional desktop session and display manager
+6. Dependency check, with an offer to install anything missing
+7. Optional shell setup: install fish, zsh, bash or PowerShell, add
    oh-my-zsh or oh-my-posh with a preset theme, and set the default shell
-7. First-party software
-8. Third-party software
-9. Review
-10. Install and completion
+8. First-party software
+9. Third-party software
+10. Review
+11. Install and completion
+
+A preset only preselects: every choice it makes stays visible and editable on
+the screens that follow. Presets that do not apply to this machine stay in the
+grid, dimmed, with the reason under the name.
 
 System changes are collected into an ordered task list: dependencies first, then
 the optional shell, prompt framework, theme and default-shell change, then
-repositories, the package index refresh, the grouped native install, and finally
-one task per third-party app so a failure stays isolated.
+repositories, the package index refresh, the grouped native install, then the
+desktop session and display manager, then dotfiles, and finally one task per
+third-party app so a failure stays isolated. A failed task does not stop the
+run: failures are collected, the rest continues, and the completion screen
+groups them with the log path. The process exit code is non-zero when anything
+failed.
 
 ## Keys
 
@@ -69,11 +78,15 @@ one task per third-party app so a failure stays isolated.
 | `Enter` | Choose a shell theme or framework |
 | `c` | Continue |
 | `?` | Show or hide the category legend |
-| `r` | Retry a failed install |
+| `r` | Retry failed installs |
 | `s` | Skip the failed task and continue |
 | `m` | Add more software from the completion screen |
 | `q` | Quit |
 | `Ctrl+C` | Quit |
+
+On the preset grid, `←` `→` `↑` `↓` move between presets, `Enter` applies one and
+`c` opens the full custom flow. On the session screen, `d` cycles the display
+manager.
 
 Mouse clicks activate buttons and rows; the wheel scrolls lists.
 
@@ -118,7 +131,10 @@ the defaults. See [`examples/config.json`](examples/config.json).
     "max_visible": 15,
     "fade": true
   },
-  "install_dir": "~/.local/bin"
+  "install_dir": "~/.local/bin",
+  "banks": [
+    { "name": "work", "url": "https://example.com/bank.tar.gz", "ref": "bank-2026.1.0" }
+  ]
 }
 ```
 
@@ -129,12 +145,51 @@ the defaults. See [`examples/config.json`](examples/config.json).
   separator without spaces is normalized to `" <separator> "`.
 - `list.max_visible`: capped at 15.
 - `install_dir`: default destination for third-party binaries.
+- `banks`: extra content banks, lowest precedence first. `dir` points at a
+  checkout, `url` at a release tarball; `sha256` pins the tarball when set.
+  `--bank DIR` adds one for a single run.
 
 `auto` chooses the TUI on a terminal and the CLI when stdout is redirected or
 `TERM=dumb`. Set `NO_COLOR=1` for plain text.
 
 A malformed config is reported and `init` exits instead of silently using
 defaults.
+
+## Content bank
+
+`init` works without a bank. A bank is an overlay: `bank.json` at its root lists every file with a sha256, and `init` verifies those checksums before using anything. Content is merged in a fixed order, lowest to highest precedence:
+
+```text
+embedded  <  official bank  <  user banks  <  ~/.config/init/
+```
+
+The official bank is pinned per machine (`~/.local/state/init/bank.json`), so a new release never changes a machine's content until the user asks for it. A bank that cannot be fetched is a warning and the rest still loads; a cached copy is used when offline.
+
+```text
+bank.json
+catalog/{native,thirdparty,arco,repos,shells}.json
+presets/*.json
+session/session.json
+dotfiles/{shared,shell/<shell>/<prompt>,session/<de>,platform/<kind>,extra/<name>}
+```
+
+Two banks that define the same app with different install recipes are reported as a conflict: the higher bank wins and the clash is shown, never silent. The `bank.json` checksums are the authenticity check for now; there is no signing yet.
+
+`banktool` maintains a bank: `banktool manifest -dir DIR -version REF` writes the manifest, `banktool lint -dir DIR` validates the content, and `banktool import-arco` imports Arch-only packages from the old Arch catalog after checking them against the Arch repositories and the AUR.
+
+## Presets, sessions and dotfiles
+
+A preset (`presets/*.json`) is data: catalog ids, shell, prompt, theme, session and extra dotfile bundles, with optional `families` and `platforms` gates. A preset only preselects; every choice stays editable afterwards.
+
+Session data (`session/session.json`, or the older `de-wm.json` plus `display-managers.json`) names the package per distro, family or package manager. Lookup tries the distro, then its family, then the package manager. Sessions are offered on desktop and laptop machines only.
+
+Dotfiles are layered, and later layers win:
+
+```text
+shared -> shell -> prompt -> session -> platform -> extra
+```
+
+Each file is backed up (timestamped, under `~/.local/state/init/backup/`) and symlinked into the home directory. A link that already points at the source is left alone, so re-running is a no-op.
 
 ## Catalogs
 
@@ -332,29 +387,32 @@ because several of them declare bash but are piped to a shell.
 
 ```text
 cmd/init/            entry point and flags
+cmd/banktool/        bank maintenance: manifest, lint, Arco import
 internal/app/        screen state machine, keys, mouse, views, tasks
+internal/bank/       manifest verification, download, cache, precedence, conflicts
 internal/catalog/    embedded JSON catalogs, loading, validation
-internal/config/     config file
+internal/config/     config file, profile, bank pin, state paths
 internal/detect/     os-release, package manager and dependency detection
-internal/installer/  package manager, release, script, AUR and git installs
+internal/dotfiles/   layered dotfile deployment with backup
+internal/installer/  package manager, release, script, AUR, flatpak and git installs
+internal/preset/     preset schema, embedded presets, matching
+internal/session/    desktop environments, window managers, display managers
 internal/theme/      palette and light/dark contrast handling
 internal/ui/         boxes, lists, picker, hints and task widgets
+scripts/             release gate and the per-family container matrix
 ```
 
-The install log is written to `~/.local/state/init/init.log`.
+Run logs are written to `~/.local/state/init/logs/`; the last ten runs are kept.
 
 ## Safety behavior
 
 - `--dry-run` prints every command without executing it.
-- `sudo` is authenticated once before the task list starts and only wraps
-  commands that need system access.
+- `sudo` is authenticated once before the task list starts, is kept alive for the run, and only wraps commands that need system access.
 - Archive extraction rejects entries that escape the destination directory.
-- A failed task stops the run; `r` retries that task without repeating earlier
-  successes, and `s` skips it and continues with the remaining tasks.
-- Local `.deb`, `.rpm` and `.apk` files are installed only with their matching
-  package manager; the run fails clearly otherwise.
-- Changing the default shell uses `chsh` after adding the shell to
-  `/etc/shells`, and only runs when a shell was selected.
+- A failed task does not stop the run: failures are collected, the remaining tasks continue, `r` retries the failed ones and `s` skips the current one. The exit code is non-zero if anything failed.
+- Existing dotfiles, shell rc files and configs are moved to a timestamped backup before being replaced; package and binary installs are not rolled back.
+- Local `.deb`, `.rpm` and `.apk` files are installed only with their matching package manager; the run fails clearly otherwise.
+- Changing the default shell uses `chsh` after adding the shell to `/etc/shells`, and only runs when a shell was selected.
 - `NO_COLOR` and redirected output degrade cleanly to plain text.
 
 ## Development
@@ -362,8 +420,14 @@ The install log is written to `~/.local/state/init/init.log`.
 ```sh
 go test ./...
 go vet ./...
+scripts/release-check.sh          # checks plus linux/amd64, linux/arm64 and windows builds
+scripts/release-check.sh --full   # adds the container matrix (docker or podman)
 ```
 
+The container matrix runs the real binary in Arch, Debian, Ubuntu, Fedora and Alpine images and checks that detection agrees with each image. Tagging waits for it to be green; `scripts/release-check.sh --tag NAME` refuses a dirty tree or a failed check.
+
 Tests cover os-release parsing, family mapping, scroll math, markup, palette
-contrast, catalog loading/validation, release asset matching, archive
-extraction and path traversal protection.
+contrast, catalog loading/validation and the Arch-only gate, release asset
+matching, archive extraction and path traversal protection, bank resolution
+(checksum mismatch, cache fallback, pinning, conflicts), preset matching,
+session package precedence and layered dotfile deployment.

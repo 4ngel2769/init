@@ -27,6 +27,16 @@ func (m *Model) actions() []actionButton {
 			{key: "b", label: "ack", color: m.pal.Secondary, zone: "shell:back"},
 			{key: "c", label: "ontinue", color: m.pal.Primary, zone: "shell:continue"},
 		}
+	case screenPreset:
+		return []actionButton{
+			{key: "b", label: "ack", color: m.pal.Secondary, zone: "preset:back"},
+			{key: "c", label: "ustom", color: m.pal.Primary, zone: "preset:custom"},
+		}
+	case screenSession:
+		return []actionButton{
+			{key: "b", label: "ack", color: m.pal.Secondary, zone: "session:back"},
+			{key: "c", label: "ontinue", color: m.pal.Primary, zone: "session:continue"},
+		}
 	case screenShellPrompt:
 		return []actionButton{
 			{key: "b", label: "ack", color: m.pal.Secondary, zone: "shellprompt:back"},
@@ -93,6 +103,19 @@ func (m *Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch m.screen {
+	case screenPreset:
+		for i := 0; i < len(m.presets)+1; i++ {
+			if clicked("preset:item:"+itoa(i), msg) {
+				m.presetCursor = i
+				return m, m.choosePreset(i)
+			}
+		}
+	case screenSession:
+		total := len(m.sessionRows)
+		if i, ok := rowHit("session", m.sessionList, total, m.visible(total), msg); ok {
+			ui.JumpSelectable(&m.sessionList, m.sessionRows, i, m.visible(total))
+			return m, m.chooseSession()
+		}
 	case screenPlatform:
 		for i := 0; i < 3; i++ {
 			if clicked("platform:item:"+itoa(i), msg) {
@@ -149,7 +172,7 @@ func (m *Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if i, ok := rowHit("third", m.thirdList, total, m.visible(total), msg); ok {
 			if app := m.thirdAppAt(i); app >= 0 {
 				ui.JumpSelectable(&m.thirdList, m.thirdRows, i, m.visible(total))
-				if m.third[app].Available(m.info.PM.ID) {
+				if m.appAvailable(m.third[app]) {
 					id := m.third[app].ID
 					m.thirdSel[id] = !m.thirdSel[id]
 				}
@@ -165,6 +188,11 @@ func (m *Model) wheel(msg tea.MouseMsg) tea.Model {
 		delta = -3
 	}
 	switch m.screen {
+	case screenPreset:
+		m.presetCursor = clampInt(m.presetCursor+delta, 0, len(m.presets))
+	case screenSession:
+		total := len(m.sessionRows)
+		ui.MoveSelectable(&m.sessionList, m.sessionRows, delta, m.visible(total))
 	case screenDistro:
 		total := len(detect.Options)
 		m.distroState.Move(delta, total, m.visible(total))
@@ -191,6 +219,17 @@ func (m *Model) trigger(zoneID string) (tea.Model, tea.Cmd) {
 	switch zoneID {
 	case "platform:continue":
 		return m, m.enterDetect()
+	case "preset:back":
+		m.choice, m.active = 0, false
+		m.screen = screenConfirm
+		m.focus = 0
+		return m, nil
+	case "preset:custom":
+		return m, m.choosePreset(len(m.presets))
+	case "session:back":
+		return m, m.enterPreset()
+	case "session:continue":
+		return m, m.chooseSession()
 	case "shell:back":
 		return m, m.enterShellAsk()
 	case "shell:continue":

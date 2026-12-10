@@ -45,8 +45,9 @@ type PackageManager struct {
 
 // Info is the result of detection.
 type Info struct {
-	Distro Distro
-	PM     PackageManager
+	Distro   Distro
+	PM       PackageManager
+	Platform string // server, desktop, laptop
 }
 
 // Known families and their label.
@@ -171,8 +172,9 @@ var readFile = os.ReadFile
 // returned so the caller can ask the user instead.
 func Detect() Info {
 	info := Info{
-		Distro: Distro{ID: "unknown", Name: runtime.GOOS, Family: "unknown"},
-		PM:     PackageManager{ID: "", Name: "unknown"},
+		Distro:   Distro{ID: "unknown", Name: runtime.GOOS, Family: "unknown"},
+		PM:       PackageManager{ID: "", Name: "unknown"},
+		Platform: DetectPlatform(),
 	}
 	if runtime.GOOS != "linux" {
 		return info
@@ -190,6 +192,29 @@ func Detect() Info {
 		info.Distro.Family = "unknown"
 	}
 	return info
+}
+
+// DetectPlatform separates servers from machines with a desktop session. A
+// battery means laptop; a graphical session or an installed display manager
+// means desktop; anything else is treated as a server.
+func DetectPlatform() string {
+	if matches, _ := filepath.Glob("/sys/class/power_supply/BAT*"); len(matches) > 0 {
+		return "laptop"
+	}
+	if os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("DISPLAY") != "" {
+		return "desktop"
+	}
+	for _, dir := range []string{"/usr/share/xsessions", "/usr/share/wayland-sessions"} {
+		if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
+			return "desktop"
+		}
+	}
+	for _, dm := range []string{"gdm", "gdm3", "sddm", "lightdm"} {
+		if _, err := lookPath(dm); err == nil {
+			return "desktop"
+		}
+	}
+	return "server"
 }
 
 // candidates lists package manager binaries in preference order per family.

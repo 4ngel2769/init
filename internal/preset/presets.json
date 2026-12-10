@@ -1,0 +1,84 @@
+{
+  "presets": [
+    {
+      "id": "server-minimal",
+      "name": "Server minimal",
+      "desc": "A quiet machine: git, the modern CLI tools and one AI agent.",
+      "platforms": ["server"],
+      "shell": "bash",
+      "prompt": "",
+      "native": ["git", "htop", "ncdu", "fastfetch"],
+      "thirdparty": ["ripgrep", "fd", "fzf", "bat", "zoxide", "yazi", "lazygit", "opencode-cli", "claude-code"]
+    },
+    {
+      "id": "server-everything",
+      "name": "Server toolbox",
+      "desc": "Everything useful for administering machines, including disk and network tools.",
+      "platforms": ["server"],
+      "shell": "bash",
+      "prompt": "",
+      "native": ["git", "htop", "ncdu", "fastfetch", "keepassxc"],
+      "thirdparty": ["ripgrep", "fd", "fzf", "bat", "zoxide", "yazi", "lazygit", "dive", "duf", "netwatch", "usbtree", "mddog", "user-scanner", "opencode-cli"]
+    },
+    {
+      "id": "desktop-dev",
+      "name": "Desktop developer",
+      "desc": "GNOME with zsh, powerlevel10k and the editor and AI tooling I use daily.",
+      "platforms": ["desktop", "laptop"],
+      "shell": "zsh",
+      "prompt": "oh-my-zsh",
+      "theme": "dark",
+      "session": "gnome",
+      "dotfiles": ["git", "zsh"],
+      "native": ["firefox", "git", "neovim", "keepassxc", "vlc"],
+      "thirdparty": ["vscode", "zed", "brave", "opencode-desktop", "claude-code", "ripgrep", "fd", "fzf", "bat", "zoxide", "yazi", "lazygit", "starship", "zellij", "bun", "nvm"]
+    },
+    {
+      "id": "desktop-creator",
+      "name": "Desktop creator",
+      "desc": "Media work first: editing, recording and listening, with a calm shell.",
+      "platforms": ["desktop", "laptop"],
+      "shell": "fish",
+      "prompt": "",
+      "session": "gnome",
+      "dotfiles": ["git", "fish"],
+      "native": ["firefox", "ffmpeg", "mpv", "obs-studio", "vlc", "keepassxc"],
+      "thirdparty": ["brave", "yt-dlp", "myx", "px7-radio", "spotify-tui", "ytm-player", "sublime-text", "yazi", "ripgrep", "fd"]
+    },
+    {
+      "id": "desktop-gaming",
+      "name": "Desktop gaming",
+      "desc": "Steam, a browser and the small TUI games that live in a terminal.",
+      "platforms": ["desktop", "laptop"],
+      "shell": "bash",
+      "prompt": "",
+      "session": "kde",
+      "dotfiles": ["git"],
+      "native": ["steam", "firefox", "mpv", "keepassxc"],
+      "thirdparty": ["brave", "chess-tui", "tetro-tui", "spotify-tui", "ytm-player", "yazi", "btop"]
+    },
+    {
+      "id": "security-osint",
+      "name": "Security & OSINT",
+      "desc": "Username and domain research, hashing, archive inspection and a password vault.",
+      "shell": "bash",
+      "prompt": "",
+      "dotfiles": ["git", "bash"],
+      "native": ["git", "keepassxc", "ncdu", "htop"],
+      "thirdparty": ["user-scanner", "ghgrab", "mddog", "xytz", "netwatch", "usbtree", "dive", "ripgrep", "fd", "fzf", "sqv", "glazepkg", "tuigram", "tuimessenger", "opencode-cli"]
+    },
+    {
+      "id": "arch-full",
+      "name": "Arch full",
+      "desc": "The everything setup on Arch-based distributions, including the Arco toolbox.",
+      "families": ["arch"],
+      "shell": "zsh",
+      "prompt": "oh-my-zsh",
+      "session": "hyprland",
+      "dotfiles": ["git", "zsh"],
+      "native": ["firefox", "git", "neovim", "keepassxc", "steam", "vlc", "mpv", "obs-studio", "ffmpeg", "htop", "ncdu", "fastfetch"],
+      "thirdparty": ["brave", "vscode", "zed", "opencode-desktop", "claude-code", "ripgrep", "fd", "fzf", "bat", "zoxide", "yazi", "lazygit", "zellij", "bun", "nvm", "yt-dlp", "spotify-tui", "chess-tui", "user-scanner", "duf", "netwatch"],
+      "arco": ["flameshot", "variety", "plank", "qemu-full", "virtualbox", "torbrowser-launcher", "bitwarden", "font-manager", "galculator", "gpick"]
+    }
+  ]
+}

@@ -81,6 +81,10 @@ func (m *Model) screenBody(width int) string {
 		return m.bodyDetect(width)
 	case screenConfirm:
 		return m.bodyConfirm(width)
+	case screenPreset:
+		return m.bodyPreset(width)
+	case screenSession:
+		return m.bodySession(width)
 	case screenDistro:
 		return m.bodyDistro(width)
 	case screenPM:
@@ -224,6 +228,119 @@ func (m *Model) bodyConfirm(width int) string {
 		"",
 		"Use these? "+m.choiceRow(),
 	)
+}
+
+// bodyPreset draws the machine presets as a grid. A preset that does not fit
+// this machine is still visible, dimmed, with the reason beside it: hiding it
+// would leave the user wondering where a preset went.
+func (m *Model) bodyPreset(width int) string {
+	lines := []string{
+		m.centeredNote(width, "A preset fills every selection below; each screen still lets you change it."),
+	}
+	if m.bankRef != "" {
+		lines = append(lines, m.centeredNote(width, "content "+m.bankRef))
+	}
+	lines = append(lines, "")
+
+	cols := m.presetColumns()
+	if cols > 1 && width < 60 {
+		cols = 1
+	}
+	cell := (width - 2) / cols
+	total := len(m.presets) + 1 // the Custom row comes last
+	for start := 0; start < total; start += cols {
+		row := ""
+		for j := 0; j < cols; j++ {
+			index := start + j
+			if index >= total {
+				break
+			}
+			row += ui.Pad(m.presetCell(index, cell), cell)
+		}
+		lines = append(lines, row)
+	}
+
+	if len(m.bankWarnings) > 0 {
+		lines = append(lines, "", m.note(m.bankWarnings[0]))
+	}
+	lines = append(lines, "", ui.Center(m.note("Custom keeps the current selection and skips the grid."), width))
+	return strings.Join(lines, "\n")
+}
+
+// presetCell renders one grid cell: the cursor, the label and a reason or a
+// one-line description.
+func (m *Model) presetCell(index, width int) string {
+	cursor := index == m.presetCursor
+	marker := "  "
+	if cursor {
+		marker = "▸ "
+	}
+	name, desc, color := "Custom", "keep what is selected", m.pal.Color("muted")
+	if index < len(m.presets) {
+		p := m.presets[index]
+		name, desc, color = p.Name, firstLine(p.Desc), m.pal.Color("lightblue")
+		if !m.presetMatched[index] {
+			desc = m.presetReasons[index]
+			color = m.pal.Color("muted")
+		}
+	}
+	style := m.pal.Style(color)
+	if cursor {
+		style = style.Bold(true)
+	}
+	text := marker + style.Render(name)
+	if desc != "" {
+		text += "  " + m.pal.Style(m.pal.Muted).Render(desc)
+	}
+	return zone.Mark("preset:item:"+itoa(index), ui.Truncate(text, width-1))
+}
+
+// bodySession draws the desktop session list and the display manager wheel.
+func (m *Model) bodySession(width int) string {
+	visible := m.visible(len(m.sessionRows))
+	list := ui.RenderList(m.pal, ui.ListOptions{
+		Prefix:    "session",
+		Items:     m.sessionRows,
+		State:     m.sessionList,
+		Visible:   visible,
+		Width:     width,
+		NameWidth: ui.AppNameWidth,
+		Fade:      m.cfg.List.Fade,
+		Focused:   true,
+		Zones:     true,
+	})
+
+	dm := "not needed"
+	if m.sessionID != "" {
+		if mgr, ok := m.selectedManager(); ok {
+			dm = mgr.Label
+		} else {
+			dm = "auto"
+		}
+	}
+	lines := []string{
+		m.title(width, "Desktop session"),
+		m.centeredNote(width, "Opt-in and only offered on desktop and laptop machines."),
+		"",
+		list,
+		"",
+		ui.Center(m.note("Display manager  "+dm+"   (← →)"), width),
+	}
+	if id := m.highlightedSessionID(); id != "" {
+		if s, ok := m.sessions.Session(id); ok && s.Note != "" {
+			lines = append(lines, ui.Center(m.note(s.Note), width))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// highlightedSessionID is the session row under the cursor.
+func (m *Model) highlightedSessionID() string {
+	row := m.sessionList.Cursor
+	if row < 0 || row >= len(m.sessionIDs) {
+		return ""
+	}
+	return m.sessionIDs[row]
 }
 
 func (m *Model) bodyDistro(width int) string {
@@ -435,14 +552,27 @@ func (m *Model) bodyThird(width int) string {
 		Zones:     true,
 	})
 	chosen := len(m.selectedThird())
-	return strings.Join([]string{
+	lines := []string{
 		m.title(width, "Third-party software"),
 		m.centeredNote(width, "Upstream releases, installers and AUR packages."),
-		"",
-		list,
-		"",
+	}
+	if notice := m.extraNotice(); notice != "" {
+		lines = append(lines, ui.Center(m.pal.Style(m.pal.Warning).Render(notice), width))
+	}
+	lines = append(lines, "", list, "",
 		ui.Center(m.note(fmt.Sprintf("%s   %d selected", ui.SelectableCount(m.thirdList, m.thirdRows, visible), chosen)), width),
-	}, "\n")
+	)
+	return strings.Join(lines, "\n")
+}
+
+// extraNotice explains the Arch-only packages a non-Arch machine cannot use.
+// They stay out of the list, so the count is the only trace of them.
+func (m *Model) extraNotice() string {
+	n := m.cat.ExtraCount()
+	if n == 0 || m.info.Distro.Family == "arch" {
+		return ""
+	}
+	return fmt.Sprintf("%d extra packages only available on Arch-based distros", n)
 }
 
 // bodyLegend explains the category colours. It replaces the list so the user
@@ -502,6 +632,13 @@ func (m *Model) bodyDone(width int) string {
 	if n := m.skippedCount(); n > 0 {
 		lines = append(lines, ui.Center(m.pal.Style(m.pal.Warning).Render(fmt.Sprintf("%d task(s) skipped", n)), width))
 	}
+	if m.exitCode != 0 {
+		lines = append(lines, "", ui.Center(m.pal.Style(m.pal.Error).Bold(true).Render("Some tasks failed"), width))
+		for _, group := range m.failureGroups() {
+			lines = append(lines, ui.Center(m.pal.Style(m.pal.Warning).Render(group), width))
+		}
+		lines = append(lines, ui.Center(m.note("Press r to retry the failed tasks."), width))
+	}
 	if m.logPath != "" {
 		lines = append(lines, "", ui.Center(m.note("log: "+m.logPath), width))
 	}
@@ -524,7 +661,7 @@ func (m *Model) actionRow() string {
 	for i, b := range buttons {
 		focused := false
 		switch m.screen {
-		case screenShell, screenShellPrompt, screenShellTheme, screenNative, screenThird, screenReview:
+		case screenShell, screenShellPrompt, screenShellTheme, screenNative, screenThird, screenReview, screenPreset, screenSession:
 			focused = m.focus == i+1
 		}
 		parts = append(parts, ui.RenderButton(m.pal, ui.Button{
@@ -556,6 +693,18 @@ func (m *Model) hints() []ui.Hint {
 	case screenConfirm, screenDepsConfirm, screenShellAsk:
 		// The yes/no choices are drawn in the body; only the arrow hint is new.
 		return []ui.Hint{{Key: "←→", Label: "highlight"}}
+	case screenPreset:
+		return []ui.Hint{
+			{Key: "↑↓←→", Label: "move"},
+			{Key: "Enter", Label: "use"},
+			{Key: "c", Label: "custom"},
+		}
+	case screenSession:
+		return []ui.Hint{
+			{Key: "↑↓", Label: "move"},
+			{Key: "←→", Label: "display manager"},
+			{Key: "Enter", Label: "choose"},
+		}
 	case screenDistro, screenPM, screenShellTheme:
 		return []ui.Hint{{Key: "↑↓", Label: "move"}, {Key: "Enter", Label: "choose"}}
 	case screenShell:

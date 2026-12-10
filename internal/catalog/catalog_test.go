@@ -81,6 +81,38 @@ func TestReposForDedupesInFirstUseOrder(t *testing.T) {
 	}
 }
 
+func TestArchOnlyPackagesAreGated(t *testing.T) {
+	cat, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cat.ExtraCount() == 0 {
+		t.Fatal("no Arch-only packages loaded")
+	}
+	arch := Target{PM: "pacman", Distro: "arch", Family: "arch"}
+	deb := Target{PM: "apt", Distro: "debian", Family: "debian"}
+
+	onArch := cat.ThirdPartyFor(arch)
+	onDeb := cat.ThirdPartyFor(deb)
+	if len(onArch) != len(onDeb)+cat.ExtraCount() {
+		t.Fatalf("arch %d, debian %d, extras %d: extras are not exactly what Arch adds",
+			len(onArch), len(onDeb), cat.ExtraCount())
+	}
+	for _, a := range onArch {
+		if a.Install == nil && len(a.ByDistro) == 0 && len(a.ByPM) == 0 {
+			t.Errorf("%s has no install method", a.ID)
+		}
+	}
+	// No id appears twice on Arch: a main entry wins over its extra copy.
+	seen := map[string]bool{}
+	for _, a := range onArch {
+		if seen[a.ID] {
+			t.Errorf("duplicate row for %s", a.ID)
+		}
+		seen[a.ID] = true
+	}
+}
+
 func TestMethodOverrideWinsPerManager(t *testing.T) {
 	cat, err := Load("")
 	if err != nil {
@@ -90,14 +122,16 @@ func TestMethodOverrideWinsPerManager(t *testing.T) {
 		if a.ID != "downgrade" {
 			continue
 		}
-		if !a.Available("pacman") {
+		arch := Target{PM: "pacman", Family: "arch"}
+		if !a.Available(arch) {
 			t.Fatal("downgrade should be available on pacman")
 		}
-		m := a.Method("pacman")
-		if m == nil || m.Type != "aur" || m.AURPackage != "downgrade" {
+		m := a.Method(arch)
+		if m == nil || m.Type != "aur" || m.Package != "downgrade" {
 			t.Fatalf("pacman method: %+v", m)
 		}
-		if a.Available("apt") || a.Method("apt") != nil {
+		deb := Target{PM: "apt", Family: "debian"}
+		if a.Available(deb) || a.Method(deb) != nil {
 			t.Fatal("downgrade should not be available on apt")
 		}
 		return
@@ -119,13 +153,48 @@ func TestUserCatalogMergesAndValidates(t *testing.T) {
 		t.Fatal("user native entry was not appended")
 	}
 
-	// A duplicate id must fail validation instead of silently shadowing.
-	dup := `{"apps":[{"id":"git","name":"git again","packages":{"apt":"git"}}]}`
+	// A user entry replaces the embedded one with the same id: banks and user
+	// directories are overlays, and the last writer wins.
+	override := `{"apps":[{"id":"git","name":"git again","packages":{"apt":"git"}}]}`
+	if err := os.WriteFile(filepath.Join(dir, "native.json"), []byte(override), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	merged, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, a := range merged.Native {
+		if a.ID != "git" {
+			continue
+		}
+		count++
+		if a.Name != "git again" {
+			t.Fatalf("user override did not win: %q", a.Name)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("override should leave one git entry, got %d", count)
+	}
+
+	// A duplicate inside a single file collapses the same way: the last entry
+	// wins, so a catalog never contains two rows with one id.
+	dup := `{"apps":[{"id":"twice","name":"a","packages":{"apt":"a"}},{"id":"twice","name":"b","packages":{"apt":"b"}}]}`
 	if err := os.WriteFile(filepath.Join(dir, "native.json"), []byte(dup), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(dir); err == nil {
-		t.Fatal("duplicate native id should fail validation")
+	collapsed, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count = 0
+	for _, a := range collapsed.Native {
+		if a.ID == "twice" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("duplicate ids should collapse to one row, got %d", count)
 	}
 }
 

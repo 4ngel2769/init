@@ -4,7 +4,7 @@
 
 **Set up a fresh Linux machine without the busywork.**
 
-Detects your distribution and package manager, offers a short list of first-party packages and third-party tools, optionally sets up your shell and prompt, and installs the selection with a live task list. A framed TUI for terminals and a minimal inline CLI for scripts.
+Detects your distribution and package manager, starts from a preset (or a fully custom selection), optionally sets up your shell and prompt, desktop session and dotfiles, and installs the selection with a live task list. A framed TUI for terminals and a minimal inline CLI for scripts.
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=for-the-badge&logo=go)](https://go.dev/)
 [![Linux](https://img.shields.io/badge/Linux-x86__64%20%7C%20arm64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://kernel.org/)
@@ -56,7 +56,17 @@ A fresh Linux install is a good moment to set up the machine, not to hunt throug
     </td>
     <td width="50%" valign="top">
       <strong>Live install view</strong><br />
-      Dependencies, shell setup, repositories, package refreshes and app installs run in order, with a spinner, per-task status, and retry or skip when something fails. The optional shell step installs fish, zsh, bash or PowerShell, adds a prompt framework and theme, and sets the default. The completion screen summarises what was installed and lets you add more before quitting.
+      Dependencies, shell setup, repositories, package refreshes, session, dotfiles and app installs run in order, with a spinner, per-task status, and retry or skip when something fails. The optional shell step installs fish, zsh, bash or PowerShell, adds a prompt framework and theme, and sets the default. The completion screen summarises what was installed and lets you add more before quitting.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Presets, not a workflow</strong><br />
+      A preset grid right after detection preselects apps, shell, prompt, session and dotfiles. Presets that do not fit this machine stay visible but dimmed with the reason. Custom is one key away, and nothing a preset chooses is locked.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Content you can change</strong><br />
+      Catalogs, presets, session data and dotfiles can come from a content bank (a checksummed tarball) instead of the binary. The official bank is pinned per machine, user banks stack on top, and a bank that cannot be fetched is a warning, never a dead end. It all works offline from the embedded copy.
     </td>
   </tr>
 </table>
@@ -95,7 +105,11 @@ See the full flow, keybindings and catalog format in [TECHNICAL.md](TECHNICAL.md
 | `--dry-run` | Print commands instead of running them |
 | `--theme MODE` | Force `dark`, `light` or `auto` |
 | `--config PATH` | Use a different config file |
+| `--preset ID` | Start from a preset |
+| `--bank DIR` | Add a content bank directory (repeatable) |
+| `--no-bank` | Ignore content banks and use the embedded data |
 | `--list` | Print the catalogs and exit |
+| `--detect` | Print the detected distro, package manager and platform, then exit |
 | `--version` | Print the version and exit |
 
 When stdout is not a terminal, or `TERM=dumb`, `auto` mode chooses the CLI.

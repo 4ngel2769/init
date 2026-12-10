@@ -8,7 +8,10 @@ import (
 	"strings"
 
 	"init/internal/catalog"
+	"init/internal/config"
 	"init/internal/detect"
+	"init/internal/dotfiles"
+	"init/internal/session"
 	"init/internal/ui"
 )
 
@@ -40,6 +43,8 @@ func (m *Model) buildTasks() {
 	}
 
 	m.buildShellTasks(pm)
+	m.buildSessionTasks()
+	m.buildDotfileTasks(pm)
 
 	for _, r := range repos {
 		r := r
@@ -147,6 +152,16 @@ func (m *Model) taskPreview() []string {
 	for _, a := range m.selectedThird() {
 		lines = append(lines, "install "+a.Name)
 	}
+	if s, ok := m.selectedSession(); ok {
+		line := "session " + s.Label
+		if dm, ok := m.selectedManager(); ok {
+			line += " + " + dm.Label
+		}
+		lines = append(lines, line)
+	}
+	if m.dotfileSelection().Shell != "" || m.dotfileSelection().Session != "" {
+		lines = append(lines, "dotfiles "+strings.Join(m.dotfileLayerNames(), ", "))
+	}
 	if len(lines) == 0 {
 		lines = append(lines, "nothing selected")
 	}
@@ -234,9 +249,9 @@ func (m *Model) buildThirdRows() []ui.ListItem {
 			Desc:      a.Desc,
 			NameColor: m.categoryColor(cat),
 		}
-		if !a.Available(m.info.PM.ID) {
+		if !m.appAvailable(a) {
 			item.Disabled = true
-			item.Suffix = "unavailable on " + m.info.PM.Name
+			item.Suffix = a.UnavailableNote(m.target(), m.info.Platform)
 		}
 		items = append(items, item)
 	}
@@ -351,6 +366,35 @@ func (m *Model) installSummary() string {
 	return "installing"
 }
 
+// failureGroups collapses repeated error text so the completion screen can list
+// what failed without repeating the same line ten times.
+func (m *Model) failureGroups() []string {
+	counts := map[string]int{}
+	var order []string
+	for _, t := range m.tasks {
+		if t.status != ui.TaskFailed {
+			continue
+		}
+		msg := firstLine(t.detail)
+		if msg == "" {
+			msg = t.title
+		}
+		if counts[msg] == 0 {
+			order = append(order, msg)
+		}
+		counts[msg]++
+	}
+	out := make([]string, 0, len(order))
+	for _, msg := range order {
+		if counts[msg] > 1 {
+			out = append(out, fmt.Sprintf("%s (x%d)", msg, counts[msg]))
+		} else {
+			out = append(out, msg)
+		}
+	}
+	return out
+}
+
 // buildShellTasks adds the optional shell, prompt framework, theme and default
 // shell changes ahead of the app installs.
 func (m *Model) buildShellTasks(pm string) {
@@ -424,6 +468,122 @@ func (m *Model) buildShellTasks(pm string) {
 			},
 		})
 	}
+}
+
+// buildSessionTasks installs the chosen desktop environment or window manager
+// and its display manager. Servers never reach this code because the session
+// screen is skipped for them.
+func (m *Model) buildSessionTasks() {
+	s, ok := m.selectedSession()
+	if !ok {
+		return
+	}
+	sessPkg := s.PackageFor(m.info.Distro.ID, m.info.Distro.Family, m.info.PM.ID)
+	if sessPkg != "" {
+		m.tasks = append(m.tasks, task{
+			title:    "Installing " + s.Label,
+			progress: -1,
+			run: func(ctx context.Context) error {
+				return m.engine.InstallPackages(ctx, sessPkg)
+			},
+		})
+	}
+	dm, ok := m.selectedManager()
+	if !ok {
+		return
+	}
+	dmPkg := session.PackageFor(dm.Packages, m.info.Distro.ID, m.info.Distro.Family, m.info.PM.ID)
+	if dmPkg == "" {
+		return
+	}
+	m.tasks = append(m.tasks, task{
+		title:    "Installing " + dm.Label,
+		progress: -1,
+		run: func(ctx context.Context) error {
+			return m.engine.InstallPackages(ctx, dmPkg)
+		},
+	})
+}
+
+// buildDotfileTasks links the selected layers into the home directory. A file
+// that is already a link to the same source is left alone, so a second run is
+// a no-op.
+func (m *Model) buildDotfileTasks(pm string) {
+	if m.dotfilesRoot == "" {
+		return
+	}
+	sel := m.dotfileSelection()
+	if sel.Shell == "" && sel.Session == "" {
+		return
+	}
+	layers := dotfiles.Deployer{Root: m.dotfilesRoot}.Layers(sel)
+	if len(layers) == 0 {
+		return
+	}
+	names := m.dotfileLayerNames()
+	m.tasks = append(m.tasks, task{
+		title:    "Linking dotfiles [" + strings.Join(names, ", ") + "]",
+		progress: -1,
+		run: func(ctx context.Context) error {
+			d := dotfiles.Deployer{
+				Root:       m.dotfilesRoot,
+				Home:       detect.Home(),
+				BackupRoot: config.BackupDir(),
+				DryRun:     m.dryRun,
+				Logf:       m.logf,
+			}
+			res, err := d.Deploy(sel)
+			if err != nil {
+				return err
+			}
+			for _, warning := range res.Warnings {
+				m.logf("dotfiles: %s", warning)
+			}
+			if res.BackupDir != "" {
+				m.logf("dotfiles: previous files moved to %s", res.BackupDir)
+			}
+			return nil
+		},
+	})
+}
+
+// dotfileSelection maps the run's choices onto dotfile layers.
+func (m *Model) dotfileSelection() dotfiles.Selection {
+	sel := dotfiles.Selection{Platform: m.info.Platform, Extra: m.dotfileExtra}
+	if s, ok := m.selectedSession(); ok {
+		sel.Session = s.Dotfiles
+		if sel.Session == "" {
+			sel.Session = s.ID
+		}
+	}
+	if def, ok := m.defaultShell(); ok {
+		sel.Shell = def.ID
+	}
+	if p, ok := m.chosenPrompt(); ok {
+		sel.Prompt = p.ID
+	}
+	return sel
+}
+
+// dotfileLayerNames lists the layers that would be deployed, for previews.
+func (m *Model) dotfileLayerNames() []string {
+	if m.dotfilesRoot == "" {
+		return nil
+	}
+	layers := dotfiles.Deployer{Root: m.dotfilesRoot}.Layers(m.dotfileSelection())
+	names := make([]string, 0, len(layers))
+	for _, l := range layers {
+		names = append(names, l.Name)
+	}
+	return names
+}
+
+// logf writes a line to the run log when one is open.
+func (m *Model) logf(format string, args ...any) {
+	if m.log == nil {
+		return
+	}
+	fmt.Fprintf(m.log, format+"\n", args...)
 }
 
 func (m *Model) chosenTheme() string {

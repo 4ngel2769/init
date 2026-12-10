@@ -34,6 +34,9 @@ type Config struct {
 	List       List   `json:"list"`
 	InstallDir string `json:"install_dir"` // third-party binaries
 	LogFile    string `json:"log_file"`    // empty uses the default state path
+	// Banks are optional extra content banks, in increasing precedence, above
+	// the official bank and below the user's own catalog directory.
+	Banks []BankRef `json:"banks,omitempty"`
 }
 
 // Default returns the configuration used when no file exists.

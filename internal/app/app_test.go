@@ -124,7 +124,7 @@ func TestShellTasksFollowSelection(t *testing.T) {
 	m.promptID = "oh-my-zsh"
 	m.themeOptions = []string{"agnoster"}
 	m.themeCursor = 0
-	m.engine = installer.New(m.info.PM, "debian")
+	m.engine = installer.New(m.info.PM, detect.Distro{ID: "debian", Family: "debian"})
 
 	m.buildTasks()
 	var titles []string
