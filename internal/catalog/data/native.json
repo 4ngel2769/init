@@ -114,6 +114,230 @@
       "category": "gaming",
       "repos": ["rpmfusion-nonfree", "arch-multilib", "debian-multiverse"],
       "packages": { "dnf": "steam", "apt": "steam", "pacman": "steam" }
+    },
+    {
+      "id": "direnv",
+      "name": "direnv",
+      "desc": "per-directory environment variables",
+      "category": "dev",
+      "packages": { "pacman": "direnv", "apt": "direnv", "dnf": "direnv", "apk": "direnv" }
+    },
+    {
+      "id": "broot",
+      "name": "broot",
+      "desc": "tree view file navigator",
+      "category": "util",
+      "packages": { "pacman": "broot", "apt": "rust-broot", "apk": "broot" }
+    },
+    {
+      "id": "nnn",
+      "name": "nnn",
+      "desc": "terminal file manager",
+      "category": "util",
+      "packages": { "pacman": "nnn", "apt": "nnn", "dnf": "nnn", "apk": "nnn" }
+    },
+    {
+      "id": "lf",
+      "name": "lf",
+      "desc": "terminal file manager",
+      "category": "util",
+      "packages": { "pacman": "lf", "apt": "lf", "apk": "lf" }
+    },
+    {
+      "id": "xplr",
+      "name": "xplr",
+      "desc": "hackable terminal file explorer",
+      "category": "util",
+      "packages": { "pacman": "xplr", "apk": "xplr" }
+    },
+    {
+      "id": "mcfly",
+      "name": "mcfly",
+      "desc": "shell history search",
+      "category": "dev",
+      "packages": { "pacman": "mcfly", "apk": "mcfly" }
+    },
+    {
+      "id": "thefuck",
+      "name": "thefuck",
+      "desc": "corrects your last command",
+      "category": "dev",
+      "packages": { "pacman": "thefuck", "apt": "thefuck", "dnf": "thefuck", "apk": "thefuck" }
+    },
+    {
+      "id": "hstr",
+      "name": "hstr",
+      "desc": "shell history browser",
+      "category": "dev",
+      "packages": { "apt": "hstr", "dnf": "hstr", "apk": "hstr" }
+    },
+    {
+      "id": "visidata",
+      "name": "visidata",
+      "desc": "terminal spreadsheet for data",
+      "category": "util",
+      "packages": { "pacman": "visidata", "apt": "visidata", "dnf": "visidata", "apk": "visidata" }
+    },
+    {
+      "id": "jq",
+      "name": "jq",
+      "desc": "json processor",
+      "category": "util",
+      "packages": { "pacman": "jq", "apt": "jq", "dnf": "jq", "apk": "jq" }
+    },
+    {
+      "id": "httpie",
+      "name": "httpie",
+      "desc": "http client",
+      "category": "dev",
+      "packages": { "pacman": "httpie", "apt": "httpie", "dnf": "httpie", "apk": "httpie" }
+    },
+    {
+      "id": "aria2",
+      "name": "aria2",
+      "desc": "download manager",
+      "category": "util",
+      "packages": { "pacman": "aria2", "apt": "aria2", "dnf": "aria2", "apk": "aria2" }
+    },
+    {
+      "id": "mtr",
+      "name": "mtr",
+      "desc": "traceroute and ping in one",
+      "category": "util",
+      "packages": { "pacman": "mtr", "apt": "mtr", "dnf": "mtr", "apk": "mtr" }
+    },
+    {
+      "id": "lnav",
+      "name": "lnav",
+      "desc": "log file viewer",
+      "category": "util",
+      "packages": { "pacman": "lnav", "apt": "lnav", "dnf": "lnav", "apk": "lnav" }
+    },
+    {
+      "id": "goaccess",
+      "name": "goaccess",
+      "desc": "web log analyzer",
+      "category": "web",
+      "packages": { "pacman": "goaccess", "apt": "goaccess", "dnf": "goaccess", "apk": "goaccess" }
+    },
+    {
+      "id": "just",
+      "name": "just",
+      "desc": "command runner",
+      "category": "dev",
+      "packages": { "pacman": "just", "apt": "rust-just", "dnf": "rust-just", "apk": "just" }
+    },
+    {
+      "id": "shellcheck",
+      "name": "shellcheck",
+      "desc": "shell script linter",
+      "category": "dev",
+      "packages": { "pacman": "shellcheck", "apt": "shellcheck", "dnf": "ShellCheck", "apk": "shellcheck" }
+    },
+    {
+      "id": "shfmt",
+      "name": "shfmt",
+      "desc": "shell formatter",
+      "category": "dev",
+      "packages": { "pacman": "shfmt", "apt": "shfmt", "apk": "shfmt" }
+    },
+    {
+      "id": "tmux",
+      "name": "tmux",
+      "desc": "terminal multiplexer",
+      "category": "dev",
+      "packages": { "pacman": "tmux", "apt": "tmux", "dnf": "tmux", "apk": "tmux" }
+    },
+    {
+      "id": "screen",
+      "name": "screen",
+      "desc": "terminal multiplexer",
+      "category": "dev",
+      "packages": { "pacman": "screen", "apt": "screen", "dnf": "screen", "apk": "screen" }
+    },
+    {
+      "id": "byobu",
+      "name": "byobu",
+      "desc": "multiplexer wrapper with a status bar",
+      "category": "dev",
+      "packages": { "apt": "byobu", "dnf": "byobu", "apk": "byobu" }
+    },
+    {
+      "id": "taskwarrior",
+      "name": "Taskwarrior",
+      "desc": "todo manager",
+      "category": "util",
+      "packages": { "pacman": "task", "apt": "task", "dnf": "task" }
+    },
+    {
+      "id": "ranger",
+      "name": "ranger",
+      "desc": "terminal file manager",
+      "category": "util",
+      "packages": { "pacman": "ranger", "apt": "ranger", "dnf": "ranger", "apk": "ranger" }
+    },
+    {
+      "id": "beets",
+      "name": "beets",
+      "desc": "music library manager",
+      "category": "media",
+      "packages": { "pacman": "beets", "apt": "beets", "dnf": "beets", "apk": "beets" }
+    },
+    {
+      "id": "cmus",
+      "name": "cmus",
+      "desc": "terminal music player",
+      "category": "media",
+      "packages": { "pacman": "cmus", "apt": "cmus", "dnf": "cmus", "apk": "cmus" }
+    },
+    {
+      "id": "pass",
+      "name": "pass",
+      "desc": "password store",
+      "category": "security",
+      "packages": { "pacman": "pass", "apt": "pass", "dnf": "pass", "apk": "pass" }
+    },
+    {
+      "id": "parallel",
+      "name": "GNU parallel",
+      "desc": "run commands in parallel",
+      "category": "util",
+      "packages": { "pacman": "parallel", "apt": "parallel", "dnf": "parallel", "apk": "parallel" }
+    },
+    {
+      "id": "powertop",
+      "name": "powertop",
+      "desc": "power usage monitor",
+      "category": "util",
+      "packages": { "pacman": "powertop", "apt": "powertop", "dnf": "powertop", "apk": "powertop" }
+    },
+    {
+      "id": "progress",
+      "name": "progress",
+      "desc": "progress for coreutils commands",
+      "category": "util",
+      "packages": { "pacman": "progress", "apt": "progress", "dnf": "progress", "apk": "progress" }
+    },
+    {
+      "id": "cloc",
+      "name": "cloc",
+      "desc": "count lines of code",
+      "category": "dev",
+      "packages": { "pacman": "cloc", "apt": "cloc", "dnf": "cloc", "apk": "cloc" }
+    },
+    {
+      "id": "yadm",
+      "name": "yadm",
+      "desc": "dotfiles manager",
+      "category": "util",
+      "packages": { "pacman": "yadm", "apt": "yadm", "dnf": "yadm", "apk": "yadm" }
+    },
+    {
+      "id": "git-extras",
+      "name": "git-extras",
+      "desc": "extra git commands",
+      "category": "dev",
+      "packages": { "apt": "git-extras", "dnf": "git-extras", "apk": "git-extras" }
     }
   ]
 }

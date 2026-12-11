@@ -153,8 +153,8 @@ so the user learns why they cannot pick them.
 ### 13. Presets: rebuilt for init
 
 The os-configs preset shape (`categories -> app ids`) is the starting model, but
-the preset set is rebuilt around `init`'s ten categories, its 71 third-party
-apps and its shell flow. Platform and GPU filtering apply.
+the preset set is rebuilt around `init`'s categories, its third-party apps and
+its shell flow. Platform and GPU filtering apply.
 
 **Consequence:** presets carry `platform` (server/desktop/laptop), optional
 `gpu` requirement, `categories`, `de_wm`/`dm` defaults and a `desc`. The old

@@ -207,11 +207,63 @@
       "id": "tuistore",
       "name": "tuistore",
       "desc": "tui app store",
-      "category": "util",
+      "category": "store",
       "url": "https://github.com/Gheat1/tuistore",
       "install": {
         "type": "command",
         "commands": ["python3 -m pip install --user tuistore"]
+      }
+    },
+    {
+      "id": "termshark",
+      "name": "termshark",
+      "desc": "terminal ui for tshark, inspired by wireshark",
+      "category": "security",
+      "url": "https://github.com/gcla/termshark",
+      "note": "needs tshark from wireshark in PATH to capture or read packets",
+      "install": {
+        "type": "release",
+        "repo": "gcla/termshark",
+        "asset_amd64": "linux_x64.tar.gz",
+        "asset_arm64": "linux_arm64.tar.gz",
+        "binary": "termshark",
+        "dest": "~/.local/bin"
+      },
+      "by_pm": {
+        "pacman": { "type": "pm", "package": "termshark" },
+        "apt": { "type": "pm", "package": "termshark" }
+      }
+    },
+    {
+      "id": "herdr",
+      "name": "herdr",
+      "desc": "runtime for coding agents",
+      "category": "ai",
+      "url": "https://github.com/herdrdev/herdr",
+      "install": {
+        "type": "binary",
+        "url_amd64": "https://github.com/herdrdev/herdr/releases/latest/download/herdr-linux-x86_64",
+        "url_arm64": "https://github.com/herdrdev/herdr/releases/latest/download/herdr-linux-aarch64",
+        "binary": "herdr",
+        "dest": "~/.local/bin"
+      },
+      "by_pm": {
+        "pacman": { "type": "aur", "package": "herdr" }
+      }
+    },
+    {
+      "id": "yq",
+      "name": "yq",
+      "desc": "yaml, json and xml processor",
+      "category": "util",
+      "url": "https://github.com/mikefarah/yq",
+      "install": {
+        "type": "release",
+        "repo": "mikefarah/yq",
+        "asset_amd64": "yq_linux_amd64.tar.gz",
+        "asset_arm64": "yq_linux_arm64.tar.gz",
+        "binary": "yq",
+        "dest": "~/.local/bin"
       }
     },
     {

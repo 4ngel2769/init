@@ -17,6 +17,7 @@ const (
 	CategoryGaming   Category = "gaming"
 	CategorySecurity Category = "security"
 	CategoryOSINT    Category = "osint"
+	CategoryStore    Category = "store"
 	CategoryUtil     Category = "util"
 )
 
@@ -39,6 +40,7 @@ var categoryList = []CategoryInfo{
 	{CategoryGaming, "Gaming", "pink"},
 	{CategorySecurity, "Security", "yellow"},
 	{CategoryOSINT, "OSINT / Labs", "red"},
+	{CategoryStore, "App stores", "notice"},
 	{CategoryUtil, "Utilities", "blue"},
 }
 
