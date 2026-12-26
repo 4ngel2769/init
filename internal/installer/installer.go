@@ -892,7 +892,12 @@ func (e *Engine) installBinaryAs(src, destDir, name string) (string, error) {
 }
 
 // safeJoin prevents archive entries from escaping the extraction directory.
+// Archive names use "/", but reject backslashes too: a tar entry with "..\"
+// is harmless on Linux yet would escape on Windows, and vice versa.
 func safeJoin(dir, name string) (string, error) {
+	if strings.Contains(name, `..\`) || strings.Contains(name, `../`) {
+		return "", fmt.Errorf("archive entry escapes destination: %s", name)
+	}
 	target := filepath.Join(dir, filepath.FromSlash(name))
 	cleanDir := filepath.Clean(dir) + string(os.PathSeparator)
 	if !strings.HasPrefix(filepath.Clean(target)+string(os.PathSeparator), cleanDir) {
