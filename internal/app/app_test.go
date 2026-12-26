@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -195,6 +196,73 @@ func TestDoneOffersMoreSoftware(t *testing.T) {
 	}
 	if !more || !quit {
 		t.Fatalf("done actions: more=%v quit=%v, want both", more, quit)
+	}
+}
+
+func TestTaskWindowCentresRunningTask(t *testing.T) {
+	tasks := make([]ui.Task, 30)
+	for i := range tasks {
+		tasks[i] = ui.Task{Title: "task", Status: ui.TaskPending}
+	}
+	tasks[20].Status = ui.TaskRunning
+
+	shown, above, below := taskWindow(tasks, 20, 8)
+	if len(shown) != 6 {
+		t.Fatalf("shown %d tasks, want 6 with two indicator rows", len(shown))
+	}
+	if above != 17 || below != 7 {
+		t.Fatalf("above=%d below=%d, want 17 and 7", above, below)
+	}
+	found := false
+	for _, task := range shown {
+		if task.Status == ui.TaskRunning {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("running task should stay in the window")
+	}
+
+	// A short list is returned untouched.
+	short := tasks[:4]
+	shown, above, below = taskWindow(short, 0, 8)
+	if len(shown) != 4 || above != 0 || below != 0 {
+		t.Fatalf("short list changed: %d %d %d", len(shown), above, below)
+	}
+}
+
+func TestInstallViewFitsTerminal(t *testing.T) {
+	m := testModel(t)
+	m.width, m.height = 80, 24
+	m.screen = screenInstall
+	for i := 0; i < 40; i++ {
+		status := ui.TaskDone
+		if i == 25 {
+			status = ui.TaskRunning
+		} else if i > 25 {
+			status = ui.TaskPending
+		}
+		m.tasks = append(m.tasks, task{
+			title:  fmt.Sprintf("Installing app-%02d", i),
+			status: status,
+		})
+	}
+	view := m.View()
+	lines := strings.Split(view, "\n")
+	if len(lines) > m.height-1 {
+		t.Fatalf("view has %d lines, want at most %d", len(lines), m.height-1)
+	}
+	for i, line := range lines {
+		if w := ui.Width(line); w > m.width-1 {
+			t.Fatalf("line %d is %d cells wide, want at most %d", i, w, m.width-1)
+		}
+	}
+	plain := ui.Strip(view)
+	if !strings.Contains(plain, "Installing app-25") {
+		t.Fatalf("running task missing from view:\n%s", plain)
+	}
+	if !strings.Contains(plain, "Installing") || !strings.Contains(plain, "complete") {
+		t.Fatalf("view lost its title or progress:\n%s", plain)
 	}
 }
 

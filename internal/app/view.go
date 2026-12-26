@@ -24,7 +24,21 @@ func (m *Model) View() string {
 	} else {
 		out = ui.Box(m.pal, width+4, "init", body, ui.BorderRounded)
 		if m.width > 0 && m.height > 0 {
-			out = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, out)
+			// Keep the last row and column of the terminal untouched. Drawing a
+			// full-width line on the bottom row makes some terminals scroll on
+			// auto-wrap, which turns every repaint into a frame drifting down
+			// the screen.
+			pw, ph := m.width-1, m.height-1
+			if pw < 1 {
+				pw = 1
+			}
+			if ph < 1 {
+				ph = 1
+			}
+			if lines := strings.Split(out, "\n"); len(lines) > ph {
+				out = strings.Join(lines[:ph], "\n")
+			}
+			out = lipgloss.Place(pw, ph, lipgloss.Center, lipgloss.Center, out)
 		}
 	}
 	return zone.Scan(out)
@@ -33,6 +47,11 @@ func (m *Model) View() string {
 // layoutWidth is the width available to content inside the frame.
 func (m *Model) layoutWidth() int {
 	w := m.width
+	if w > 0 {
+		// Leave the rightmost column clear so no rendered line reaches the
+		// terminal's auto-wrap edge.
+		w--
+	}
 	if w <= 0 {
 		w = 80
 	}
@@ -601,8 +620,34 @@ func (m *Model) bodyReview(width int) string {
 }
 
 func (m *Model) bodyInstall(width int) string {
+	views := m.taskViews()
+	focus := 0
+	found := false
+	for i, t := range views {
+		if t.Status == ui.TaskRunning {
+			focus, found = i, true
+			break
+		}
+	}
+	if !found {
+		for i := len(views) - 1; i >= 0; i-- {
+			if views[i].Status == ui.TaskFailed {
+				focus = i
+				break
+			}
+		}
+	}
+	shown, above, below := taskWindow(views, focus, m.installTaskBudget())
+	taskLines := []string{}
+	if above > 0 {
+		taskLines = append(taskLines, m.note(fmt.Sprintf("  ↑ %d more", above)))
+	}
+	taskLines = append(taskLines, ui.RenderTasks(m.pal, shown, m.frame, width))
+	if below > 0 {
+		taskLines = append(taskLines, m.note(fmt.Sprintf("  ↓ %d more", below)))
+	}
 	lines := []string{
-		ui.RenderTasks(m.pal, m.taskViews(), m.frame, width),
+		strings.Join(taskLines, "\n"),
 		"",
 		ui.ProgressBar(m.pal, width, m.progress()),
 		m.note(fmt.Sprintf("%d of %d complete", m.progressCount(), len(m.tasks))),
@@ -611,6 +656,51 @@ func (m *Model) bodyInstall(width int) string {
 		lines = append(lines, "", ui.MarkupText(m.pal, "{err:"+firstLine(m.installError)+"}"))
 	}
 	return m.panel(width, "Installing", lines...)
+}
+
+// installTaskBudget is the number of task rows that fit on the install screen
+// without pushing the frame past the terminal height. The frame adds borders,
+// title, progress, count, hints and on failure the error and action row.
+func (m *Model) installTaskBudget() int {
+	if m.height <= 0 {
+		return -1
+	}
+	overhead := 9
+	if m.failed {
+		overhead = 12
+	}
+	rows := m.height - overhead
+	if rows < 3 {
+		rows = 3
+	}
+	return rows
+}
+
+// taskWindow centres a slice of at most max tasks around focus, returning the
+// rows to show and how many were hidden above and below.
+func taskWindow(tasks []ui.Task, focus, max int) ([]ui.Task, int, int) {
+	if max <= 0 || len(tasks) <= max {
+		return tasks, 0, 0
+	}
+	body := max - 2
+	if body < 1 {
+		body = 1
+	}
+	if focus < 0 {
+		focus = 0
+	}
+	if focus >= len(tasks) {
+		focus = len(tasks) - 1
+	}
+	start := focus - body/2
+	if start < 0 {
+		start = 0
+	}
+	if start+body > len(tasks) {
+		start = len(tasks) - body
+	}
+	end := start + body
+	return tasks[start:end], start, len(tasks) - end
 }
 
 func (m *Model) bodyDone(width int) string {

@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"init/internal/catalog"
@@ -282,6 +284,101 @@ func TestHumanBytes(t *testing.T) {
 		if got := humanBytes(n); got != want {
 			t.Fatalf("%d: got %q, want %q", n, got, want)
 		}
+	}
+}
+
+func TestShebangInterpreter(t *testing.T) {
+	cases := map[string]string{
+		"#!/usr/bin/env sh\necho hi\n":          "sh",
+		"#!/usr/bin/env bash\necho hi\n":        "bash",
+		"#!/bin/bash\n":                         "bash",
+		"#!/usr/bin/env -S bash -e\n":           "bash",
+		"#!/usr/bin/env NODE=1 zsh\n":           "zsh",
+		"\uFEFF#!/bin/sh\n":                     "sh",
+		"echo no shebang\n":                     "",
+		"#!/usr/bin/env python3\nprint('hi')\n": "",
+	}
+	for script, want := range cases {
+		if got := shebangInterpreter(script); got != want {
+			t.Fatalf("%q: got %q, want %q", script, got, want)
+		}
+	}
+}
+
+func TestLineWriterSanitizesOutput(t *testing.T) {
+	var log bytes.Buffer
+	e := New(pmStub(), detect.Distro{ID: "debian", Family: "debian"})
+	e.Out = &log
+	w := lineWriter{e}
+	_, _ = w.Write([]byte("\x1b[31mred\x1b[0m loading 10%\r20%\n\x07bell\ttab\r\n"))
+	if got := e.LastOutput(); got != "bell tab" {
+		t.Fatalf("last output = %q, want clean final line", got)
+	}
+	out := e.Output(10)
+	want := []string{"20%", "bell tab"}
+	if strings.Join(out, "|") != strings.Join(want, "|") {
+		t.Fatalf("output = %q, want %q", out, want)
+	}
+	if strings.Contains(log.String(), "\x1b") || strings.Contains(log.String(), "\x07") {
+		t.Fatalf("log kept control bytes: %q", log.String())
+	}
+}
+
+func TestMergeUserBinsOrdersUserDirsFirst(t *testing.T) {
+	home := t.TempDir()
+	for _, rel := range []string{
+		".local/bin",
+		".cargo/bin",
+		".nvm/versions/node/v9.11.2/bin",
+		".nvm/versions/node/v20.10.0/bin",
+	} {
+		if err := os.MkdirAll(filepath.Join(home, filepath.FromSlash(rel)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	local := filepath.Join(home, filepath.FromSlash(".local/bin"))
+	got := mergeUserBins(home, []string{"/usr/bin", local, "/usr/bin"})
+	if got[0] != local {
+		t.Fatalf("first entry = %q, want %q", got[0], local)
+	}
+	node20 := filepath.Join(home, filepath.FromSlash(".nvm/versions/node/v20.10.0/bin"))
+	node9 := filepath.Join(home, filepath.FromSlash(".nvm/versions/node/v9.11.2/bin"))
+	i20, i9 := indexOf(got, node20), indexOf(got, node9)
+	if i20 < 0 || i9 < 0 || i20 > i9 {
+		t.Fatalf("nvm versions not newest first: %q", got)
+	}
+	if n := strings.Count(strings.Join(got, "\n"), local); n != 1 {
+		t.Fatalf("existing PATH entry duplicated %d times", n)
+	}
+	if got[len(got)-1] != "/usr/bin" {
+		t.Fatalf("system PATH should come last: %q", got)
+	}
+}
+
+func indexOf(list []string, want string) int {
+	for i, v := range list {
+		if v == want {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestInstallScriptRunsWithShebangAndArgs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("installer scripts run through sh")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("#!/usr/bin/env sh\n[ \"$1\" = \"-y\" ] || exit 7\necho script-ok \"$1\"\n"))
+	}))
+	defer srv.Close()
+
+	e := New(pmStub(), detect.Distro{ID: "debian", Family: "debian"})
+	if err := e.InstallScript(context.Background(), "demo", srv.URL+"/install.sh", []string{"-y"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(e.Output(10), "\n"), "script-ok -y") {
+		t.Fatalf("script output missing: %v", e.Output(10))
 	}
 }
 

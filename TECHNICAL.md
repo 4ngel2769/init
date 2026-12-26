@@ -60,7 +60,11 @@ desktop session and display manager, then dotfiles, and finally one task per
 third-party app so a failure stays isolated. A failed task does not stop the
 run: failures are collected, the rest continues, and the completion screen
 groups them with the log path. The process exit code is non-zero when anything
-failed.
+failed. Before each command, user-level bin directories (`~/.local/bin`,
+`~/.cargo/bin`, nvm's node bin directories and similar) are put back at the
+front of `PATH`, so a tool installed by an earlier task is found by later ones.
+Command output is captured into the log and the task list as plain lines;
+escape sequences and carriage returns never reach the terminal.
 
 ## Keys
 
@@ -315,7 +319,7 @@ Supported `type` values:
 | Type | Required fields | Behavior |
 | --- | --- | --- |
 | `release` | `repo`, an asset pattern, `binary` | Resolves the latest GitHub release, downloads the matching asset, extracts `.tar.gz`, `.tgz`, `.zip`, `.tar.bz2`/`.tbz` when needed, and installs `binary`. |
-| `script` | `url` | Runs `curl -fsSL URL \| sh` (or `wget`) with optional `args`, e.g. `["-y"]`. |
+| `script` | `url` | Downloads the script to a temp file, reads its shebang and runs it with that interpreter (`sh`, `bash` or `zsh`), with optional `args`, e.g. `["-y"]`. A failed download fails the task instead of being hidden by a pipe. |
 | `binary` | `url`, `binary` | Downloads a single executable. |
 | `appimage` | `url`, `binary` | Downloads an AppImage, installs it under `binary`, and makes it executable. |
 | `package` | `url`, optional `binary`, `format` | Downloads a package file. `.deb` uses apt, `.rpm` uses dnf or zypper, `.apk` uses apk; archives are extracted and a standalone file is installed as a binary. |
@@ -398,8 +402,10 @@ and only seeds `.zshrc` when it is missing). `theme_url` downloads a theme file
 (`{{theme}}` is replaced) for frameworks such as oh-my-posh, while `theme_file`
 and `theme_key` edit a shell rc file for name-based themes.
 
-Upstream installers run with `bash` when it is available and `sh` otherwise,
-because several of them declare bash but are piped to a shell.
+Upstream installers are fetched first and run with the shell their shebang
+names, falling back to `sh` and then `bash`. Piping every script into one shell
+breaks scripts that reject that shell, such as starship refusing a non-POSIX
+bash, and turns a failed download into an empty script.
 
 ## Project layout
 

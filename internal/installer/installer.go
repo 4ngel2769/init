@@ -21,9 +21,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"init/internal/catalog"
 	"init/internal/detect"
@@ -111,13 +114,28 @@ func (e *Engine) Output(limit int) []string {
 type lineWriter struct{ e *Engine }
 
 func (w lineWriter) Write(p []byte) (int, error) {
+	// Command output often carries colour codes, carriage-return progress
+	// updates and other control bytes. The log gets plain text; the in-memory
+	// buffer only ever holds clean single lines that are safe to draw in the
+	// TUI.
+	text := ansi.Strip(string(p))
 	if w.e.Out != nil {
-		_, _ = w.e.Out.Write(p)
+		if logged := cleanLogText(text); logged != "" {
+			_, _ = io.WriteString(w.e.Out, logged)
+		}
 	}
 	w.e.mu.Lock()
 	defer w.e.mu.Unlock()
-	for _, line := range strings.Split(strings.TrimRight(string(p), "\n"), "\n") {
-		if strings.TrimSpace(line) == "" {
+	for _, raw := range strings.Split(text, "\n") {
+		// Carriage returns redraw a progress line in place; keep its last
+		// non-empty segment.
+		line := ""
+		for _, segment := range strings.Split(raw, "\r") {
+			if cleaned := cleanOutputLine(segment); cleaned != "" {
+				line = cleaned
+			}
+		}
+		if line == "" {
 			continue
 		}
 		w.e.last = line
@@ -127,6 +145,41 @@ func (w lineWriter) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
+}
+
+// cleanLogText keeps newlines and tabs for the log file but drops other
+// control bytes and carriage-return progress rewrites.
+func cleanLogText(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r < 0x20 || r == 0x7f:
+			return -1
+		default:
+			return r
+		}
+	}, s)
+}
+
+// cleanOutputLine removes control characters and caps a line so a runaway
+// progress bar or binary blob cannot distort the task list.
+func cleanOutputLine(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t':
+			return ' '
+		case r < 0x20 || r == 0x7f:
+			return -1
+		default:
+			return r
+		}
+	}, s)
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > 512 {
+		s = string(r[:512])
+	}
+	return s
 }
 
 // InstallArgs returns the package manager command for a set of packages.
@@ -204,8 +257,26 @@ func (e *Engine) Run(ctx context.Context, name string, args []string, sudo bool)
 		e.printf("[dry-run] %s", display)
 		return nil
 	}
+	e.refreshPath()
 	full, fullArgs := e.wrap(name, args, sudo)
-	cmd := exec.CommandContext(ctx, full, fullArgs...)
+	return e.execCommand(ctx, display, full, fullArgs)
+}
+
+// Shell runs a command line through sh.
+func (e *Engine) Shell(ctx context.Context, line string, sudo bool) error {
+	if e.DryRun {
+		e.printf("[dry-run] %s", line)
+		return nil
+	}
+	e.refreshPath()
+	full, args := e.shellWrap(line, sudo)
+	return e.execCommand(ctx, line, full, args)
+}
+
+// execCommand runs a child with its output captured into the engine, never
+// attached to the terminal.
+func (e *Engine) execCommand(ctx context.Context, display, name string, args []string) error {
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout = lineWriter{e}
 	cmd.Stderr = lineWriter{e}
 	e.printf("$ %s", display)
@@ -215,29 +286,121 @@ func (e *Engine) Run(ctx context.Context, name string, args []string, sudo bool)
 	return nil
 }
 
-// Shell runs a command line through sh.
-func (e *Engine) Shell(ctx context.Context, line string, sudo bool) error {
-	if e.DryRun {
-		e.printf("[dry-run] %s", line)
-		return nil
-	}
-	full, args := e.shellWrap(line, sudo)
-	cmd := exec.CommandContext(ctx, full, args...)
-	cmd.Stdout = lineWriter{e}
-	cmd.Stderr = lineWriter{e}
-	e.printf("$ %s", line)
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s: %w%s", line, err, e.tail())
-	}
-	return nil
-}
-
 // shellQuiet runs a check command without recording it as an action.
 func (e *Engine) shellQuiet(ctx context.Context, line string) error {
+	e.refreshPath()
 	cmd := exec.CommandContext(ctx, "sh", "-c", line)
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
 	return cmd.Run()
+}
+
+// refreshPath puts the directories installers commonly write binaries to at
+// the front of PATH. A fresh machine starts init before ~/.local/bin, nvm,
+// cargo or bun exist, so later tasks would otherwise miss tools installed by
+// earlier ones.
+func (e *Engine) refreshPath() {
+	merged := mergeUserBins(detect.Home(), filepath.SplitList(os.Getenv("PATH")))
+	if len(merged) > 0 {
+		_ = os.Setenv("PATH", strings.Join(merged, string(os.PathListSeparator)))
+	}
+}
+
+// mergeUserBins returns the user-level bin directories that exist, newest
+// first, followed by the existing PATH entries not already listed.
+func mergeUserBins(home string, existing []string) []string {
+	var add []string
+	if home != "" {
+		seen := map[string]bool{}
+		addDir := func(dir string) {
+			if dir == "" || seen[dir] {
+				return
+			}
+			if info, err := os.Stat(dir); err == nil && info.IsDir() {
+				seen[dir] = true
+				add = append(add, dir)
+			}
+		}
+		for _, rel := range []string{
+			".local/bin",
+			"bin",
+			".cargo/bin",
+			".bun/bin",
+			".local/share/bun/bin",
+			".deno/bin",
+			".opencode/bin",
+			".local/share/pnpm",
+			"go/bin",
+		} {
+			addDir(filepath.Join(home, filepath.FromSlash(rel)))
+		}
+		nodeRoot := filepath.Join(home, ".nvm", "versions", "node")
+		if entries, err := os.ReadDir(nodeRoot); err == nil {
+			names := make([]string, 0, len(entries))
+			for _, entry := range entries {
+				if entry.IsDir() {
+					names = append(names, entry.Name())
+				}
+			}
+			sort.Slice(names, func(i, j int) bool {
+				return compareVersions(names[i], names[j]) > 0
+			})
+			for _, name := range names {
+				addDir(filepath.Join(nodeRoot, name, "bin"))
+			}
+		}
+	}
+	merged := make([]string, 0, len(add)+len(existing))
+	used := map[string]bool{}
+	for _, dir := range add {
+		merged = append(merged, dir)
+		used[dir] = true
+	}
+	for _, dir := range existing {
+		if dir == "" || used[dir] {
+			continue
+		}
+		used[dir] = true
+		merged = append(merged, dir)
+	}
+	return merged
+}
+
+// compareVersions orders directory names like v20.11.1; non-numeric parts are
+// compared as strings so odd names still sort deterministically.
+func compareVersions(a, b string) int {
+	a = strings.TrimPrefix(a, "v")
+	b = strings.TrimPrefix(b, "v")
+	as := strings.Split(a, ".")
+	bs := strings.Split(b, ".")
+	for i := 0; i < len(as) || i < len(bs); i++ {
+		var ap, bp string
+		if i < len(as) {
+			ap = as[i]
+		}
+		if i < len(bs) {
+			bp = bs[i]
+		}
+		an, aerr := strconv.Atoi(ap)
+		bn, berr := strconv.Atoi(bp)
+		switch {
+		case aerr == nil && berr == nil:
+			if an != bn {
+				if an > bn {
+					return 1
+				}
+				return -1
+			}
+		default:
+			if ap != bp {
+				if ap > bp {
+					return 1
+				}
+				return -1
+			}
+		}
+	}
+	return 0
 }
 
 func (e *Engine) wrap(name string, args []string, sudo bool) (string, []string) {
@@ -275,6 +438,7 @@ func (e *Engine) tail() string {
 
 // InstallThirdParty installs an application using its declared method.
 func (e *Engine) InstallThirdParty(ctx context.Context, app catalog.ThirdParty) error {
+	e.refreshPath()
 	m := app.Method(e.Target())
 	if m == nil {
 		return fmt.Errorf("%s is not available for %s", app.Name, e.PM.Name)
@@ -302,8 +466,10 @@ func (e *Engine) InstallThirdParty(ctx context.Context, app catalog.ThirdParty) 
 	return fmt.Errorf("%s: unsupported install type %q", app.Name, m.Type)
 }
 
-// InstallScript runs an upstream installer script, used by the software lists
-// and by the shell prompt frameworks.
+// InstallScript downloads an upstream installer script and runs it with the
+// interpreter its shebang names. Piping curl into a fixed shell breaks scripts
+// that reject that shell (starship refuses a non-POSIX bash) and hides curl's
+// own failure behind the pipe.
 func (e *Engine) InstallScript(ctx context.Context, name, url string, args []string, binary string) error {
 	if url == "" {
 		return fmt.Errorf("%s: missing installer url", name)
@@ -312,33 +478,99 @@ func (e *Engine) InstallScript(ctx context.Context, name, url string, args []str
 		e.printf("[dry-run] install %s from %s", name, url)
 		return nil
 	}
-	dl := "curl -fsSL"
-	if _, err := exec.LookPath("curl"); err != nil {
-		dl = "wget -qO-"
+	e.refreshPath()
+	tmp, err := os.MkdirTemp("", "init-script-*")
+	if err != nil {
+		return fmt.Errorf("installing %s: %w", name, err)
 	}
-	// Many upstream installers declare bash and use bash-only syntax. Running
-	// them with dash (the default sh on Debian and Ubuntu) fails.
-	interp := "sh"
-	if _, err := exec.LookPath("bash"); err == nil {
-		interp = "bash"
+	defer os.RemoveAll(tmp)
+	script := filepath.Join(tmp, "install.sh")
+	if err := e.download(ctx, url, script); err != nil {
+		return fmt.Errorf("installing %s: %w", name, err)
 	}
-	line := fmt.Sprintf("%s '%s' | %s", dl, url, interp)
-	if len(args) > 0 {
-		quoted := make([]string, len(args))
-		for i, a := range args {
-			quoted[i] = "'" + detect.ExpandPath(a) + "'"
-		}
-		line += " -s -- " + strings.Join(quoted, " ")
+	interp := scriptInterpreter(script)
+	runArgs := []string{script}
+	displayArgs := []string{interp, url}
+	for _, a := range args {
+		expanded := detect.ExpandPath(a)
+		runArgs = append(runArgs, expanded)
+		displayArgs = append(displayArgs, expanded)
 	}
-	if err := e.Shell(ctx, line, false); err != nil {
+	display := strings.Join(displayArgs, " ")
+	if err := e.execCommand(ctx, display, interp, runArgs); err != nil {
 		return fmt.Errorf("installing %s: %w", name, err)
 	}
 	if binary != "" {
 		if _, err := exec.LookPath(binary); err != nil {
-			e.printf("note: %s was not found on PATH after install", binary)
+			if _, ok := findInUserBins(binary); !ok {
+				e.printf("note: %s was not found on PATH after install", binary)
+			}
 		}
 	}
 	return nil
+}
+
+// findInUserBins looks for a binary in the user-level directories refreshPath
+// adds, for when exec.LookPath still misses it.
+func findInUserBins(name string) (string, bool) {
+	for _, dir := range mergeUserBins(detect.Home(), nil) {
+		path := filepath.Join(dir, name)
+		if info, err := os.Stat(path); err == nil && !info.IsDir() && info.Mode().Perm()&0o111 != 0 {
+			return path, true
+		}
+	}
+	return "", false
+}
+
+// scriptInterpreter picks the shell named by a script's shebang, falling back
+// to sh and then bash. Only shells init knows how to launch directly are used.
+func scriptInterpreter(path string) string {
+	f, err := os.Open(path)
+	if err == nil {
+		defer f.Close()
+		line := make([]byte, 256)
+		n, _ := f.Read(line)
+		if name := shebangInterpreter(string(line[:n])); name != "" {
+			if _, err := exec.LookPath(name); err == nil {
+				return name
+			}
+		}
+	}
+	if _, err := exec.LookPath("sh"); err == nil {
+		return "sh"
+	}
+	return "bash"
+}
+
+func shebangInterpreter(script string) string {
+	line := script
+	if i := strings.IndexByte(line, '\n'); i >= 0 {
+		line = line[:i]
+	}
+	line = strings.TrimSpace(strings.TrimPrefix(line, "\uFEFF"))
+	if !strings.HasPrefix(line, "#!") {
+		return ""
+	}
+	fields := strings.Fields(strings.TrimSpace(line[2:]))
+	if len(fields) == 0 {
+		return ""
+	}
+	name := filepath.Base(fields[0])
+	if name == "env" {
+		name = ""
+		for _, field := range fields[1:] {
+			if strings.HasPrefix(field, "-") || strings.Contains(field, "=") {
+				continue
+			}
+			name = filepath.Base(field)
+			break
+		}
+	}
+	switch name {
+	case "sh", "dash", "ash", "bash", "zsh", "ksh", "mksh":
+		return name
+	}
+	return ""
 }
 
 func (e *Engine) installCommands(ctx context.Context, app catalog.ThirdParty, m catalog.Install) error {
@@ -571,6 +803,7 @@ func (e *Engine) installGit(ctx context.Context, app catalog.ThirdParty, m catal
 			return fmt.Errorf("%s: %w%s", b, err, e.tail())
 		}
 	}
+	e.refreshPath()
 	src := filepath.Join(tmp, m.Binary)
 	if _, err := os.Stat(src); err != nil {
 		found, _ := findBinary(tmp, m.Binary)
