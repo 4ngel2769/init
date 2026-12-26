@@ -1,0 +1,57 @@
+# Builds release executables for init and banktool.
+#
+# A tag push (v*) runs the gates, cross-compiles linux/amd64, linux/arm64 and
+# windows/amd64, then publishes a GitHub release with the binaries and a
+# checksums file. Manual runs from the Actions tab do the same without a tag.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./...
+
+      - name: build init linux/amd64
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/init-linux-amd64 ./cmd/init
+
+      - name: build init linux/arm64
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/init-linux-arm64 ./cmd/init
+
+      - name: build init windows/amd64
+        run: CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/init-windows-amd64.exe ./cmd/init
+
+      - name: build banktool linux/amd64
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/banktool-linux-amd64 ./cmd/banktool
+
+      - name: checksums
+        working-directory: dist
+        run: sha256sum init-* banktool-* > checksums.txt
+
+      - name: release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
