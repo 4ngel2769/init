@@ -83,6 +83,44 @@ go build -o init ./cmd/init
 ./init
 ```
 
+Prefer a prebuilt binary? Download the latest release for your
+architecture, verify it against `checksums.txt`, and run it:
+
+```sh
+# curl
+arch="$(uname -m)"
+case "$arch" in
+  x86_64)  asset="init-linux-amd64" ;;
+  aarch64) asset="init-linux-arm64" ;;
+  *) echo "unsupported architecture: $arch" >&2; exit 1 ;;
+esac
+base="https://github.com/4ngel2769/init/releases/latest/download"
+curl -fLO "$base/$asset" || exit 1
+curl -fsSLO "$base/checksums.txt" || exit 1
+grep " $asset\$" checksums.txt | sha256sum -c -
+chmod +x "$asset"
+./"$asset"
+```
+
+```sh
+# wget
+arch="$(uname -m)"
+case "$arch" in
+  x86_64)  asset="init-linux-amd64" ;;
+  aarch64) asset="init-linux-arm64" ;;
+  *) echo "unsupported architecture: $arch" >&2; exit 1 ;;
+esac
+base="https://github.com/4ngel2769/init/releases/latest/download"
+wget "$base/$asset" "$base/checksums.txt" || exit 1
+grep " $asset\$" checksums.txt | sha256sum -c -
+chmod +x "$asset"
+./"$asset"
+```
+
+Move the binary somewhere on your `PATH` (for example `~/.local/bin`) if you
+want `init` available everywhere. The Windows build is a development aid for
+the CLI and does not replace the Linux installer.
+
 Prefer a minimal interface?
 
 ```sh
