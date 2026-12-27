@@ -31,7 +31,7 @@ func TestLoadEmbeddedCatalogs(t *testing.T) {
 	if _, ok := cat.Repository("rpmfusion-free"); !ok {
 		t.Fatal("rpmfusion-free repo missing")
 	}
-	if got := findNative(t, cat, "steam").PackageFor("dnf"); got == "" {
+	if got := findNative(t, cat, "steam").PackageFor(Target{PM: "dnf", Distro: "fedora", Family: "fedora"}); got == "" {
 		t.Fatal("steam should map to a dnf package")
 	}
 }
@@ -232,6 +232,165 @@ func TestValidateRejectsIncompleteEntries(t *testing.T) {
 	for _, want := range []string{"no packages", "unknown repo missing", "no install method", "asset pattern"} {
 		if !contains(msg, want) {
 			t.Fatalf("validation %q missing %q", msg, want)
+		}
+	}
+}
+
+func TestPackageForTargetPrecedence(t *testing.T) {
+	packages := map[string]string{
+		"apt":    "apt-pkg",
+		"debian": "debian-pkg",
+		"ubuntu": "ubuntu-pkg",
+	}
+	app := NativeApp{ID: "a", Packages: packages}
+	shell := Shell{ID: "s", Packages: packages}
+	cases := []struct {
+		name string
+		t    Target
+		want string
+	}{
+		{"distro wins over family", Target{PM: "apt", Distro: "ubuntu", Family: "debian"}, "ubuntu-pkg"},
+		{"distro dep is a family default", Target{PM: "apt", Distro: "debian", Family: "debian"}, "debian-pkg"},
+		{"family key wins over pm", Target{PM: "apt", Distro: "mint", Family: "debian"}, "debian-pkg"},
+		{"pm fallback", Target{PM: "apt", Distro: "unknown", Family: "other"}, "apt-pkg"},
+		{"no match", Target{PM: "apk", Distro: "alpine", Family: "alpine"}, ""},
+	}
+	for _, tc := range cases {
+		if got := app.PackageFor(tc.t); got != tc.want {
+			t.Errorf("%s: native PackageFor = %q, want %q", tc.name, got, tc.want)
+		}
+		if got := shell.PackageFor(tc.t); got != tc.want {
+			t.Errorf("%s: shell PackageFor = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestEmbeddedPackageMappingsAreValid(t *testing.T) {
+	cat, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ubuntu := Target{PM: "apt", Distro: "ubuntu", Family: "debian"}
+	debian := Target{PM: "apt", Distro: "debian", Family: "debian"}
+	fedora := Target{PM: "dnf", Distro: "fedora", Family: "fedora"}
+	arch := Target{PM: "pacman", Distro: "arch", Family: "arch"}
+	alpine := Target{PM: "apk", Distro: "alpine", Family: "alpine"}
+	void := Target{PM: "xbps", Distro: "void", Family: "void"}
+	tumbleweed := Target{PM: "zypper", Distro: "opensuse-tumbleweed", Family: "suse"}
+	leap := Target{PM: "zypper", Distro: "opensuse-leap", Family: "suse"}
+
+	native := []struct {
+		id   string
+		t    Target
+		want string
+	}{
+		{"broot", ubuntu, "broot"},
+		{"broot", debian, "broot"},
+		{"broot", alpine, "broot"},
+		{"just", ubuntu, "just"},
+		{"just", debian, "just"},
+		{"just", fedora, "just"},
+		{"just", arch, "just"},
+		{"taskwarrior", ubuntu, "taskwarrior"},
+		{"taskwarrior", debian, "taskwarrior"},
+		{"taskwarrior", fedora, "task"},
+		{"taskwarrior", arch, "task"},
+		{"steam", ubuntu, "steam-installer"},
+		{"steam", debian, "steam-installer"},
+		{"steam", fedora, "steam"},
+		{"steam", arch, "steam"},
+		{"firefox", ubuntu, "firefox"},
+		{"firefox", debian, "firefox-esr"},
+		{"firefox", fedora, "firefox"},
+		{"firefox", arch, "firefox"},
+		{"firefox", alpine, "firefox"},
+		{"firefox", tumbleweed, "MozillaFirefox"},
+		{"firefox", leap, "MozillaFirefox"},
+		{"yadm", ubuntu, "yadm"},
+		{"yadm", debian, "yadm"},
+		{"yadm", arch, "yadm"},
+		{"yadm", alpine, "yadm"},
+		{"yadm", fedora, ""},
+		{"git-extras", ubuntu, "git-extras"},
+		{"git-extras", fedora, "git-extras"},
+		{"git-extras", alpine, ""},
+		{"thefuck", ubuntu, "thefuck"},
+		{"thefuck", fedora, "thefuck"},
+		{"thefuck", alpine, ""},
+		{"visidata", ubuntu, "visidata"},
+		{"visidata", fedora, "visidata"},
+		{"visidata", alpine, ""},
+		{"obs-studio", ubuntu, "obs-studio"},
+		{"obs-studio", debian, "obs-studio"},
+		{"obs-studio", fedora, "obs-studio"},
+		{"obs-studio", arch, "obs-studio"},
+		{"obs-studio", alpine, "obs-studio"},
+		{"obs-studio", tumbleweed, "obs-studio"},
+		{"obs-studio", leap, ""},
+	}
+	for _, tc := range native {
+		got := findNative(t, cat, tc.id).PackageFor(tc.t)
+		if got != tc.want {
+			t.Errorf("%s on %s/%s: got %q, want %q", tc.id, tc.t.Distro, tc.t.PM, got, tc.want)
+		}
+	}
+
+	shells := []struct {
+		id   string
+		t    Target
+		want string
+	}{
+		{"fish", ubuntu, "fish"},
+		{"fish", fedora, "fish"},
+		{"fish", alpine, "fish"},
+		{"fish", void, "fish-shell"},
+		{"zsh", void, "zsh"},
+		{"bash", void, "bash"},
+		{"pwsh", ubuntu, ""},
+		{"pwsh", debian, ""},
+		{"pwsh", fedora, ""},
+		{"pwsh", tumbleweed, ""},
+		{"pwsh", leap, ""},
+		{"pwsh", void, ""},
+		{"pwsh", alpine, "powershell"},
+	}
+	for _, tc := range shells {
+		var shell *Shell
+		for i := range cat.Shells {
+			if cat.Shells[i].ID == tc.id {
+				shell = &cat.Shells[i]
+				break
+			}
+		}
+		if shell == nil {
+			t.Fatalf("shell %q not found", tc.id)
+		}
+		got := shell.PackageFor(tc.t)
+		if got != tc.want {
+			t.Errorf("%s on %s/%s: got %q, want %q", tc.id, tc.t.Distro, tc.t.PM, got, tc.want)
+		}
+		if tc.id == "pwsh" && got == "" && shell.Script == "" {
+			t.Error("pwsh needs a script fallback where it has no package")
+		}
+	}
+}
+
+func TestPackmanRepoUsesDistroRelease(t *testing.T) {
+	cat, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, ok := cat.Repository("packman")
+	if !ok {
+		t.Fatal("packman repo missing")
+	}
+	joined := ""
+	for _, cmd := range repo.Commands {
+		joined += cmd + "\n"
+	}
+	for _, want := range []string{"openSUSE_Leap_${VERSION_ID}", "openSUSE_Tumbleweed"} {
+		if !contains(joined, want) {
+			t.Errorf("packman commands missing %q: %s", want, joined)
 		}
 	}
 }

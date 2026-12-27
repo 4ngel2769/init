@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"sort"
 
 	tea "github.com/charmbracelet/bubbletea"
 	zone "github.com/lrstanley/bubblezone"
@@ -197,10 +198,15 @@ read from ~/.config/init/catalog/{native,thirdparty,repos}.json.
 func printCatalog(cat catalog.Catalog) {
 	fmt.Printf("native (%d)\n", len(cat.Native))
 	for _, a := range cat.Native {
-		pm := make([]string, 0, 6)
-		for _, id := range []string{"dnf", "apt", "pacman", "zypper", "apk", "xbps"} {
-			if p := a.PackageFor(id); p != "" {
-				pm = append(pm, id+"="+p)
+		keys := make([]string, 0, len(a.Packages))
+		for k := range a.Packages {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		pm := make([]string, 0, len(keys))
+		for _, k := range keys {
+			if p := a.Packages[k]; p != "" {
+				pm = append(pm, k+"="+p)
 			}
 		}
 		fmt.Printf("  %-18s %-28s %v\n", a.ID, a.Name, pm)

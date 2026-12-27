@@ -23,6 +23,7 @@ import (
 func (m *Model) buildTasks() {
 	m.tasks = nil
 	pm := m.info.PM.ID
+	target := m.target()
 	selected := m.selectedNative()
 	repos := m.cat.ReposFor(selected, m.info.Distro.Family)
 
@@ -42,7 +43,7 @@ func (m *Model) buildTasks() {
 		})
 	}
 
-	m.buildShellTasks(pm)
+	m.buildShellTasks(target)
 	m.buildSessionTasks()
 	m.buildDotfileTasks(pm)
 
@@ -60,7 +61,7 @@ func (m *Model) buildTasks() {
 	if len(selected) > 0 {
 		var pkgs []string
 		for _, a := range selected {
-			if p := a.PackageFor(pm); p != "" {
+			if p := a.PackageFor(target); p != "" {
 				pkgs = append(pkgs, p)
 			}
 		}
@@ -397,14 +398,14 @@ func (m *Model) failureGroups() []string {
 
 // buildShellTasks adds the optional shell, prompt framework, theme and default
 // shell changes ahead of the app installs.
-func (m *Model) buildShellTasks(pm string) {
+func (m *Model) buildShellTasks(target catalog.Target) {
 	shells := m.selectedShells()
 	if len(shells) == 0 {
 		return
 	}
 	var pkgs []string
 	for _, s := range shells {
-		if p := s.PackageFor(pm); p != "" {
+		if p := s.PackageFor(target); p != "" {
 			pkgs = append(pkgs, p)
 		}
 	}
@@ -420,7 +421,7 @@ func (m *Model) buildShellTasks(pm string) {
 	}
 	for _, s := range shells {
 		s := s
-		if s.PackageFor(pm) != "" || s.Script == "" {
+		if s.PackageFor(target) != "" || s.Script == "" {
 			continue
 		}
 		m.tasks = append(m.tasks, task{
@@ -642,9 +643,13 @@ func (m *Model) setDefaultShell(ctx context.Context, binary string) error {
 	if user == "" {
 		user = m.username
 	}
+	lookup := fmt.Sprintf("bin=$(command -v %s)", binary)
+	if path := m.engine.LookupBinary(binary); path != "" {
+		lookup = "bin=" + shellQuote(path)
+	}
 	line := fmt.Sprintf(
-		`bin=$(command -v %s) || { echo '%s not found'; exit 1; }; grep -qx "$bin" /etc/shells 2>/dev/null || echo "$bin" >> /etc/shells; if command -v chsh >/dev/null && chsh -s "$bin" %s; then exit 0; fi; usermod -s "$bin" %s`,
-		binary, binary, shellQuote(user), shellQuote(user))
+		`%s || { echo '%s not found'; exit 1; }; grep -qx "$bin" /etc/shells 2>/dev/null || echo "$bin" >> /etc/shells; if command -v chsh >/dev/null && chsh -s "$bin" %s; then exit 0; fi; usermod -s "$bin" %s`,
+		lookup, binary, shellQuote(user), shellQuote(user))
 	return m.engine.Shell(ctx, line, true)
 }
 

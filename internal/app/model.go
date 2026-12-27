@@ -867,7 +867,7 @@ func (m *Model) keysShellTheme(key string) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) enterNative() tea.Cmd {
-	m.native = m.cat.NativeFor(m.info.PM.ID)
+	m.native = m.cat.NativeFor(m.target())
 	m.nativeRows = m.buildNativeRows()
 	m.screen = screenNative
 	m.focus = 0

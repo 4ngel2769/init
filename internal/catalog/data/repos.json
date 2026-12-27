@@ -30,11 +30,12 @@
     },
     {
       "id": "debian-multiverse",
-      "name": "Ubuntu multiverse",
+      "name": "Ubuntu multiverse / Debian contrib",
       "families": ["debian"],
-      "check": "grep -rhq multiverse /etc/apt/sources.list /etc/apt/sources.list.d/",
+      "check": ". /etc/os-release; if [ \"$ID\" = \"debian\" ]; then grep -hqE '(^|[[:space:]])contrib([[:space:]]|$)' /etc/apt/sources.list /etc/apt/sources.list.d/debian*.sources /etc/apt/sources.list.d/debian*.list 2>/dev/null; else grep -rhq multiverse /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null; fi && dpkg --print-foreign-architectures | grep -qx i386",
       "commands": [
-        "add-apt-repository -y multiverse",
+        ". /etc/os-release; if [ \"$ID\" = \"debian\" ]; then for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian*.sources /etc/apt/sources.list.d/debian*.list; do [ -f \"$f\" ] || continue; case \"$f\" in *.sources) sed -i -E '/^Components:/ { /(^|[[:space:]])contrib([[:space:]]|$)/! s/$/ contrib/ }' \"$f\" ;; *) sed -i -E '/^[[:space:]]*deb[[:space:]]/ { /[[:space:]]contrib([[:space:]]|$)/! s/$/ contrib/ }' \"$f\" ;; esac; done; else add-apt-repository -y multiverse; fi",
+        "dpkg --add-architecture i386",
         "apt-get update -q"
       ]
     },
@@ -44,7 +45,7 @@
       "families": ["suse"],
       "check": "zypper lr 2>/dev/null | grep -q packman",
       "commands": [
-        "zypper ar -cfp 90 https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Tumbleweed/ packman",
+        ". /etc/os-release; if [ \"$ID\" = \"opensuse-leap\" ]; then repo=\"https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Leap_${VERSION_ID}/\"; else repo=\"https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Tumbleweed/\"; fi; zypper ar -cfp 90 \"$repo\" packman",
         "zypper --gpg-auto-import-keys refresh"
       ]
     }

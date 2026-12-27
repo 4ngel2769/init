@@ -140,6 +140,32 @@ func TestShellTasksFollowSelection(t *testing.T) {
 	}
 }
 
+func TestShellScriptFallbackWhenNoPackage(t *testing.T) {
+	m := testModel(t)
+	m.info.PM = detect.PackageManager{ID: "apt", Name: "APT"}
+	m.info.Distro = detect.Distro{ID: "ubuntu", Family: "debian"}
+	m.cat.Shells = []catalog.Shell{
+		{ID: "pwsh", Name: "PowerShell", Command: "pwsh", Packages: map[string]string{"apk": "powershell"}, Script: "https://example/pwsh"},
+	}
+	m.shells = m.cat.Shells
+	m.shellOn = true
+	m.shellSel["pwsh"] = true
+	m.engine = installer.New(m.info.PM, m.info.Distro)
+
+	m.buildTasks()
+	var titles []string
+	for _, task := range m.tasks {
+		titles = append(titles, task.title)
+	}
+	joined := strings.Join(titles, "\n")
+	if strings.Contains(joined, "Installing shells") {
+		t.Fatalf("pwsh should not be installed as a package on Ubuntu:\n%s", joined)
+	}
+	if !strings.Contains(joined, "Installing PowerShell") {
+		t.Fatalf("pwsh script fallback missing:\n%s", joined)
+	}
+}
+
 func TestLegendListsEveryCategory(t *testing.T) {
 	m := testModel(t)
 	m.enterNative()

@@ -8,6 +8,8 @@
       "packages": {
         "dnf": "firefox",
         "apt": "firefox",
+        "ubuntu": "firefox",
+        "debian": "firefox-esr",
         "pacman": "firefox",
         "zypper": "MozillaFirefox",
         "apk": "firefox"
@@ -98,7 +100,7 @@
       "desc": "screen recording",
       "category": "media",
       "repos": ["packman"],
-      "packages": { "dnf": "obs-studio", "apt": "obs-studio", "pacman": "obs-studio", "zypper": "obs-studio", "apk": "obs-studio" }
+      "packages": { "dnf": "obs-studio", "apt": "obs-studio", "pacman": "obs-studio", "opensuse-tumbleweed": "obs-studio", "apk": "obs-studio" }
     },
     {
       "id": "keepassxc",
@@ -113,7 +115,7 @@
       "desc": "game platform",
       "category": "gaming",
       "repos": ["rpmfusion-nonfree", "arch-multilib", "debian-multiverse"],
-      "packages": { "dnf": "steam", "apt": "steam", "pacman": "steam" }
+      "packages": { "dnf": "steam", "apt": "steam-installer", "pacman": "steam" }
     },
     {
       "id": "direnv",
@@ -127,7 +129,7 @@
       "name": "broot",
       "desc": "tree view file navigator",
       "category": "util",
-      "packages": { "pacman": "broot", "apt": "rust-broot", "apk": "broot" }
+      "packages": { "pacman": "broot", "apt": "broot", "apk": "broot" }
     },
     {
       "id": "nnn",
@@ -162,7 +164,7 @@
       "name": "thefuck",
       "desc": "corrects your last command",
       "category": "dev",
-      "packages": { "pacman": "thefuck", "apt": "thefuck", "dnf": "thefuck", "apk": "thefuck" }
+      "packages": { "pacman": "thefuck", "apt": "thefuck", "dnf": "thefuck" }
     },
     {
       "id": "hstr",
@@ -176,7 +178,7 @@
       "name": "visidata",
       "desc": "terminal spreadsheet for data",
       "category": "util",
-      "packages": { "pacman": "visidata", "apt": "visidata", "dnf": "visidata", "apk": "visidata" }
+      "packages": { "pacman": "visidata", "apt": "visidata", "dnf": "visidata" }
     },
     {
       "id": "jq",
@@ -225,7 +227,7 @@
       "name": "just",
       "desc": "command runner",
       "category": "dev",
-      "packages": { "pacman": "just", "apt": "rust-just", "dnf": "rust-just", "apk": "just" }
+      "packages": { "pacman": "just", "apt": "just", "dnf": "just", "apk": "just" }
     },
     {
       "id": "shellcheck",
@@ -267,7 +269,7 @@
       "name": "Taskwarrior",
       "desc": "todo manager",
       "category": "util",
-      "packages": { "pacman": "task", "apt": "task", "dnf": "task" }
+      "packages": { "pacman": "task", "apt": "taskwarrior", "dnf": "task" }
     },
     {
       "id": "ranger",
@@ -330,14 +332,14 @@
       "name": "yadm",
       "desc": "dotfiles manager",
       "category": "util",
-      "packages": { "pacman": "yadm", "apt": "yadm", "dnf": "yadm", "apk": "yadm" }
+      "packages": { "pacman": "yadm", "apt": "yadm", "apk": "yadm" }
     },
     {
       "id": "git-extras",
       "name": "git-extras",
       "desc": "extra git commands",
       "category": "dev",
-      "packages": { "apt": "git-extras", "dnf": "git-extras", "apk": "git-extras" }
+      "packages": { "apt": "git-extras", "dnf": "git-extras" }
     }
   ]
 }

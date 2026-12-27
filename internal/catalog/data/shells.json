@@ -4,7 +4,7 @@
       "id": "fish",
       "name": "fish",
       "desc": "friendly interactive shell",
-      "packages": { "dnf": "fish", "apt": "fish", "pacman": "fish", "zypper": "fish", "apk": "fish", "xbps": "fish" }
+      "packages": { "dnf": "fish", "apt": "fish", "pacman": "fish", "zypper": "fish", "apk": "fish", "xbps": "fish-shell" }
     },
     {
       "id": "zsh",
@@ -23,8 +23,8 @@
       "name": "PowerShell",
       "desc": "cross-platform PowerShell",
       "command": "pwsh",
-      "packages": { "dnf": "powershell", "apt": "powershell", "zypper": "powershell" },
-      "script": "https://aka.ms/install-powershell.sh",
+      "packages": { "apk": "powershell" },
+      "script": "https://raw.githubusercontent.com/4ngel2769/init/master/scripts/install-pwsh.sh",
       "args": []
     }
   ],

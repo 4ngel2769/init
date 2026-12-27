@@ -364,6 +364,28 @@ func indexOf(list []string, want string) int {
 	return -1
 }
 
+func TestLookupBinaryFindsUserLocalBinary(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("installer scripts run through sh")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "")
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	name := "init-lookup-probe"
+	target := filepath.Join(bin, name)
+	if err := os.WriteFile(target, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e := New(pmStub(), detect.Distro{})
+	if got := e.LookupBinary(name); got != target {
+		t.Fatalf("LookupBinary(%q) = %q, want %q", name, got, target)
+	}
+}
+
 func TestInstallScriptRunsWithShebangAndArgs(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("installer scripts run through sh")

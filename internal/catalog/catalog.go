@@ -39,16 +39,33 @@ type NativeApp struct {
 	Name     string            `json:"name"`
 	Desc     string            `json:"desc"`
 	Category string            `json:"category"`
-	Packages map[string]string `json:"packages"` // package manager id -> package name
+	Packages map[string]string `json:"packages"` // package manager, family or distro id -> package name
 	Repos    []string          `json:"repos"`    // repositories to enable first
 }
 
-// PackageFor returns the package name for a package manager, or "".
-func (a NativeApp) PackageFor(pm string) string {
-	if a.Packages == nil {
+// PackageFor returns the package name for a target, or "".
+func (a NativeApp) PackageFor(t Target) string {
+	return packageFor(a.Packages, t)
+}
+
+// packageFor picks the package for a target. Distro id wins over family, and
+// family over the package manager, so Debian can differ from Ubuntu while both
+// keep apt as the fallback.
+func packageFor(packages map[string]string, t Target) string {
+	if len(packages) == 0 {
 		return ""
 	}
-	return a.Packages[pm]
+	prev := ""
+	for _, key := range []string{t.Distro, t.Family, t.PM} {
+		if key == "" || key == prev {
+			continue
+		}
+		prev = key
+		if pkg := packages[key]; pkg != "" {
+			return pkg
+		}
+	}
+	return ""
 }
 
 // Repo describes how to add a repository a native package needs.
@@ -177,18 +194,15 @@ type Shell struct {
 	ID       string            `json:"id"`
 	Name     string            `json:"name"`
 	Desc     string            `json:"desc"`
-	Packages map[string]string `json:"packages"` // package manager id -> package name
+	Packages map[string]string `json:"packages"` // package manager, family or distro id -> package name
 	Command  string            `json:"command"`  // binary name, defaults to ID
 	Script   string            `json:"script"`   // fallback installer when no package exists
 	Args     []string          `json:"args"`
 }
 
-// PackageFor returns the package name for a package manager, or "".
-func (s Shell) PackageFor(pm string) string {
-	if s.Packages == nil {
-		return ""
-	}
-	return s.Packages[pm]
+// PackageFor returns the package name for a target, or "".
+func (s Shell) PackageFor(t Target) string {
+	return packageFor(s.Packages, t)
 }
 
 // Binary is the command that starts the shell.
@@ -284,12 +298,12 @@ func (c Catalog) Repository(id string) (Repo, bool) {
 	return r, ok
 }
 
-// NativeFor returns the native apps installable with a package manager,
-// grouped by category and then sorted by name.
-func (c Catalog) NativeFor(pm string) []NativeApp {
+// NativeFor returns the native apps installable on a target, grouped by
+// category and then sorted by name.
+func (c Catalog) NativeFor(t Target) []NativeApp {
 	out := make([]NativeApp, 0, len(c.Native))
 	for _, a := range c.Native {
-		if a.PackageFor(pm) != "" {
+		if a.PackageFor(t) != "" {
 			out = append(out, a)
 		}
 	}

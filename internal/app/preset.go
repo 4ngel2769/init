@@ -124,7 +124,7 @@ func (m *Model) applyPreset(p preset.Preset) {
 	m.dotfileExtra = append([]string(nil), p.Dotfiles...)
 
 	nativeWant := toSet(p.Native)
-	for _, a := range m.cat.NativeFor(m.info.PM.ID) {
+	for _, a := range m.cat.NativeFor(m.target()) {
 		if nativeWant[a.ID] {
 			m.nativeSel[a.ID] = true
 		}

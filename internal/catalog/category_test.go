@@ -77,7 +77,7 @@ func TestNativeForGroupsByCategoryThenName(t *testing.T) {
 		{ID: "b", Name: "Beta", Category: "web", Packages: map[string]string{"apt": "b"}},
 		{ID: "u", Name: "Utility", Packages: map[string]string{"apt": "u"}},
 	}}
-	got := cat.NativeFor("apt")
+	got := cat.NativeFor(Target{PM: "apt", Distro: "debian", Family: "debian"})
 	want := []string{"b", "z", "a", "u"} // web (name order), dev, then default util
 	if len(got) != len(want) {
 		t.Fatalf("got %d apps, want %d", len(got), len(want))

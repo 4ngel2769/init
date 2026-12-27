@@ -510,6 +510,20 @@ func (e *Engine) InstallScript(ctx context.Context, name, url string, args []str
 	return nil
 }
 
+// LookupBinary returns the path of a command, refreshing PATH and checking
+// user-level bin directories first. Scripts that install without root can put
+// shells into ~/.local/bin, which sudo's secure_path would otherwise hide.
+func (e *Engine) LookupBinary(name string) string {
+	e.refreshPath()
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+	if p, ok := findInUserBins(name); ok {
+		return p
+	}
+	return ""
+}
+
 // findInUserBins looks for a binary in the user-level directories refreshPath
 // adds, for when exec.LookPath still misses it.
 func findInUserBins(name string) (string, bool) {
